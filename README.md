@@ -11,7 +11,7 @@
 
 Gift Agent 是一个对话式送礼推荐智能体：通过多轮对话了解收礼人，从自建礼物库中检索、筛选候选礼物，给出带推荐理由和避雷提示的礼物方案。
 
-> **状态：v0.1 规划阶段。** 数据库已在 VPS 就绪，后端 / 前端骨架正在搭建。完整架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
+> **状态：v0.1 规划阶段。** 数据库已在 VPS 就绪，前端演示已可运行（mock 数据），后端骨架正在搭建。完整架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 ## 为什么是 Gift Agent
 
@@ -76,7 +76,7 @@ gift-agent/
 ├── infra/db/                # 数据库 Docker 栈（compose.yaml + .env.example）
 ├── scripts/db-tunnel.ps1    # 本地 SSH 隧道
 ├── backend/                 # FastAPI + LangGraph（规划中）
-├── frontend/                # Next.js（规划中）
+├── frontend/                # Next.js 前端（当前为 mock 演示数据）
 └── data/                    # 礼物种子数据（规划中）
 ```
 
@@ -85,7 +85,7 @@ gift-agent/
 ### 0. 前置要求
 
 - Python 3.12+、[uv](https://docs.astral.sh/uv/)
-- Node.js 22+、pnpm 10+（`corepack enable`）
+- Node.js 22+、pnpm 10+（`corepack enable`；如果 corepack 没有写权限，用 `npm install -g pnpm`）
 - Git
 - 数据库二选一：
   - **维护者方式（当前项目）**：能 SSH 到 ora-vpn，通过隧道连 VPS 上的数据库；
@@ -130,7 +130,17 @@ cp .env.example .env
 
 真实密码只放本地 `.env`，不要提交。
 
-### 3. 启动后端（骨架落地后可用）
+### 3. 启动前端（当前可用，mock 数据）
+
+```bash
+cd frontend
+pnpm install
+pnpm dev
+```
+
+打开 http://localhost:3000 。默认展示一段完整示例对话；右上角「新对话」可以重新走一遍脚本流程。前端目前用 `lib/mock-data.ts` 的演示数据，尚未接后端 SSE API。
+
+### 4. 启动后端（骨架落地后可用）
 
 ```bash
 cd backend
@@ -139,17 +149,7 @@ uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
-### 4. 启动前端（骨架落地后可用）
-
-```bash
-cd frontend
-pnpm install
-pnpm dev
-```
-
-打开 http://localhost:3000。
-
-> 当前仓库还在 v0.1 规划阶段，`backend/`、`frontend/` 骨架尚未创建；上面两节的命令在 M0 骨架提交后可用。数据库和隧道现在就可以用。
+> 当前 `backend/` 尚未创建，后端命令在 M0 骨架提交后可用。数据库和隧道现在就可以用。
 
 ## 质量与测试
 
@@ -164,6 +164,8 @@ uv run pytest
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm build
+pnpm verify:ui   # 需先运行 pnpm dev
 ```
 
 ## 开发计划

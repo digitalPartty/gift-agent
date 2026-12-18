@@ -26,8 +26,9 @@ v1 做一个能完整演示的对话式送礼推荐智能体：一次对话从�
 - [x] ora-vpn 上的 `gift-agent-db`：PostgreSQL 16.16 + vector 1.0.0，仅监听 `127.0.0.1:5432`，独立 volume `gift_agent_pgdata`
 - [x] 本机 SSH 隧道（`scripts/db-tunnel.ps1`，本地 15432）与 DBX 连接，Python 读写验证通过
 - [x] [README](../README.md)、[ARCHITECTURE](../ARCHITECTURE.md)、[代码规范](./CODING_STANDARDS.md)、本计划
+- [x] 前端演示（`frontend/`）：Next.js 16 + Tailwind 4，对话 + 礼物提案双栏、「依据线」交互、新对话脚本流程、移动端切换（mock 数据）
 
-下一步：M0 仓库骨架。
+下一步：M0 后端骨架。
 
 ## 4. M0 任务清单（最小闭环）
 
@@ -36,8 +37,8 @@ v1 做一个能完整演示的对话式送礼推荐智能体：一次对话从�
 - [ ] `backend/`：uv + `pyproject.toml`，FastAPI app，`/health`，pydantic-settings 配置
 - [ ] `backend/`：SQLAlchemy 2.0 async + psycopg 3 引擎 / 会话，Alembic 初始化
 - [ ] `backend/`：ruff / mypy / pytest 配置，基础测试
-- [ ] `frontend/`：Next.js App Router + TS strict + Tailwind，ESLint / Prettier，pnpm
-- [ ] 根目录：`.editorconfig`、`.env.example` 更新、README 命令对齐
+- [x] `frontend/`：Next.js App Router + TS strict + Tailwind，ESLint / Prettier，pnpm，Vitest + Playwright 冒烟
+- [x] 根目录：`.editorconfig`、`.env.example` 更新、README 命令对齐
 
 ### 4.2 数据层
 
@@ -62,11 +63,12 @@ v1 做一个能完整演示的对话式送礼推荐智能体：一次对话从�
 
 ### 4.5 前端
 
-- [ ] 设计系统落地：松烟 / 霜白 / 杏黄 / 朱砂 / 青瓷；霞鹜文楷 / 思源黑体 / IBM Plex Mono；「依据线」签名交互
-- [ ] 对话页：消息流、输入框、SSE 流式渲染
-- [ ] 礼物提案栏：画像字段、推荐卡片（理由 + 避雷 + 匹配分）、依据线交互
-- [ ] 空态 / 追问 / 生成中 / 完成 / critic 警告 / 错误状态
-- [ ] 移动端单栏 + 「对话 / 提案」切换
+- [x] 设计系统落地：松烟 / 霜白 / 杏黄 / 朱砂 / 青瓷；霞鹜文楷 / 思源黑体 / IBM Plex Mono；「依据线」签名交互
+- [x] 对话页：消息流、输入框、mock 对话流程（SSE 流式待接后端）
+- [x] 礼物提案栏：画像字段、推荐卡片（理由 + 避雷 + 匹配分）、依据线交互
+- [x] 空态 / 追问 / 生成中 / 完成 状态
+- [ ] critic 警告 / 错误状态
+- [x] 移动端单栏 + 「对话 / 提案」切换
 - [ ] 收礼人档案页、历史会话列表
 
 ### 4.6 验收

@@ -1,0 +1,151 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-ink: #13201c;
+  --color-ink-soft: #1b2c27;
+  --color-paper: #f3f5f1;
+  --color-paper-soft: #e8ece6;
+  --color-paper-lift: #fafbf8;
+  --color-apricot: #f5b544;
+  --color-vermilion: #d94726;
+  --color-vermilion-bright: #ff7c57;
+  --color-celadon: #8fbfae;
+
+  --font-sans:
+    "Noto Sans SC Variable", ui-sans-serif, system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-wenkai: "LXGW WenKai", "Kaiti SC", "STKaiti", "KaiTi", serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgb(245 181 68 / 0.35);
+}
+
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]) {
+  cursor: pointer;
+}
+
+/* Thin scrollbars inside the two panes. */
+.chat-scroll,
+.brief-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(19 32 28 / 0.2) transparent;
+}
+
+.brief-scroll {
+  scrollbar-color: rgb(243 245 241 / 0.2) transparent;
+}
+
+/* Signature: evidence phrase + drawn line. */
+.evidence-phrase {
+  display: inline;
+  border-bottom: 1px dashed rgb(245 181 68 / 0.8);
+  padding-bottom: 1px;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  transition:
+    color 160ms ease,
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.evidence-phrase:hover,
+.evidence-phrase.is-active {
+  background: rgb(245 181 68 / 0.14);
+  border-bottom-color: var(--color-apricot);
+  color: var(--color-apricot);
+}
+
+.evidence-phrase:focus-visible {
+  border-radius: 1px;
+  outline: 2px solid var(--color-apricot);
+  outline-offset: 3px;
+}
+
+.evidence-path {
+  fill: none;
+  stroke: var(--color-apricot);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: evidence-draw 320ms cubic-bezier(0.22, 0.8, 0.24, 1) forwards;
+  filter: drop-shadow(0 0 5px rgb(245 181 68 / 0.35));
+}
+
+.evidence-dot {
+  fill: var(--color-apricot);
+}
+
+@keyframes evidence-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise {
+  animation: rise 520ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+
+@keyframes typing-bounce {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.typing-dot {
+  animation: typing-bounce 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise {
+    animation: none;
+  }
+
+  .evidence-path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+
+  .typing-dot {
+    animation: none;
+    opacity: 0.6;
+  }
+}

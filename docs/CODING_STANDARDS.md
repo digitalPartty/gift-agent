@@ -102,10 +102,10 @@ backend/app/
 
 ### 2.1 工具链
 
-- Next.js（App Router，锁定版本）、TypeScript `strict: true`、Tailwind CSS。
-- 包管理器 **pnpm**（`corepack enable`），lockfile 提交；Node 22+。
-- ESLint（flat config，`next/core-web-vitals` + TypeScript）+ Prettier。
-- 命令：`pnpm lint`、`pnpm typecheck`、`pnpm format:check`、`pnpm test`。
+- Next.js 16（App Router，锁定版本）、React 19、TypeScript `strict: true`、Tailwind CSS 4。
+- 包管理器 **pnpm 10**（`corepack enable`；corepack 无写权限时用 `npm install -g pnpm`），lockfile 提交；Node 22+。
+- ESLint 10（flat config，`next/core-web-vitals` + TypeScript）+ Prettier（`prettier-plugin-tailwindcss`）。
+- 命令：`pnpm lint`、`pnpm typecheck`、`pnpm format:check`、`pnpm test`、`pnpm build`；UI 冒烟 `pnpm verify:ui`（需先 `pnpm dev`）。
 - 禁止 `any`；外部输入用 `unknown` + 类型守卫（必要时 Zod）；不用 `@ts-ignore`，不得已用 `@ts-expect-error` 并写原因。
 
 ### 2.2 目录结构
@@ -118,6 +118,7 @@ frontend/
 ├── hooks/               # 自定义 hooks（如 use-chat-stream.ts）
 ├── lib/                 # api client、SSE 解析、格式化等
 ├── types/               # API 类型（字段与后端 JSON 一致）
+├── scripts/             # ui-smoke.mjs 等开发脚本
 ├── public/
 └── e2e/                 # 端到端测试（后续）
 ```
@@ -129,13 +130,16 @@ frontend/
 - 组件文件名 PascalCase 且与组件同名（`RecommendationCard.tsx`）；组件用命名导出，只有 Next.js 路由文件用 default export。
 - props 必须有类型（`XxxProps`）；hooks 命名 `useXxx`，文件 kebab-case（`use-chat-stream.ts`）。
 - 样式：Tailwind 工具类 + CSS 变量设计 token；组件里不写死 hex；条件类名用 `cn()`（clsx + tailwind-merge）；除动态值外不用 inline style。
+- 字体全部自托管：中文正文 `@fontsource-variable/noto-sans-sc`，标题与手写引用 `lxgw-wenkai-webfont`，等宽 `next/font/google` 的 IBM Plex Mono；不引外部运行时字体链接。
 - 状态：本地 state → URL 参数 → 服务端数据；不引入全局状态库，除非确有必要；能推导的状态不要另存一份。
 - API 类型集中放 `types/api.ts`，字段保持 snake_case，与后端一致，不做无谓转换；时间用 ISO 字符串。
 
 ### 2.4 可访问性与体验
 
 - 语义化 HTML；表单控件必须有 label；图标按钮必须有可访问名称。
-- 键盘可达；`:focus-visible` 必须可见；点击目标至少 44×44px；颜色对比度 ≥ 4.5:1。
+- 键盘可达；`:focus-visible` 必须可见；颜色对比度 ≥ 4.5:1（小字同样适用）。
+- 独立按钮 / 控件至少 44×44px；正文内联控件（如「依据」短语）可随行高，但点击高度不低于 24px，且必须支持键盘聚焦与 Enter / Space 触发。
+- 当前配色的对比度：浅底次要文字用 `text-ink/65` 及以上，深底用 `text-paper/55` 及以上；`apricot` / `celadon` 只用于深底文字。
 - 尊重 `prefers-reduced-motion`；动效服务于信息，不做无意义动画。
 - 每个异步视图都要有 loading / empty / error 三种状态；错误文案说清「发生了什么、怎么继续」。
 - 按钮文案用动词，并与结果保持一致（「发送」→「已发送」）；全站术语统一。
@@ -144,7 +148,7 @@ frontend/
 
 ### 2.5 测试
 
-- Vitest + React Testing Library 测逻辑与组件；关键流程用 Playwright（后续）。
+- Vitest + React Testing Library 测逻辑与组件；`scripts/ui-smoke.mjs` 用本机 Chrome 做关键流程冒烟（`pnpm verify:ui`，无需下载浏览器）。
 - 组件测试与组件同目录 `*.test.tsx`；e2e 放 `e2e/`。
 - 修 bug 时补回归测试；不要为了覆盖率写无断言测试。
 
@@ -159,7 +163,7 @@ frontend/
 合并前必须通过：
 
 - **后端**：`uv run ruff check .`、`uv run ruff format --check .`、`uv run mypy .`、`uv run pytest`
-- **前端**：`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`
+- **前端**：`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm verify:ui`（dev server 运行时）
 
 另外：
 
