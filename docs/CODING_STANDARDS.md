@@ -130,7 +130,9 @@ frontend/
 - 组件文件名 PascalCase 且与组件同名（`RecommendationCard.tsx`）；组件用命名导出，只有 Next.js 路由文件用 default export。
 - props 必须有类型（`XxxProps`）；hooks 命名 `useXxx`，文件 kebab-case（`use-chat-stream.ts`）。
 - 样式：Tailwind 工具类 + CSS 变量设计 token；组件里不写死 hex；条件类名用 `cn()`（clsx + tailwind-merge）；除动态值外不用 inline style。
-- 字体全部自托管：中文正文 `@fontsource-variable/noto-sans-sc`，标题与手写引用 `lxgw-wenkai-webfont`，等宽 `next/font/google` 的 IBM Plex Mono；不引外部运行时字体链接。
+- 字体：系统字体栈（`-apple-system` / SF Pro / PingFang SC）优先，中文用自托管的 `@fontsource-variable/noto-sans-sc`，等宽用系统 `ui-monospace`；不引外部运行时字体链接。
+- 主题：亮 / 暗两套主题，用 `next-themes` 切换（`data-theme` 挂在 `<html>`，默认跟随系统、localStorage 持久化）。颜色只能用 `app/globals.css` 的语义 token（`fg` / `fg2` / `fg3` / `accent` / `accent-fill` / `warn` / `green`），不要写死 hex；新组件必须同时检查亮、暗两种主题。
+- 图标统一用 `lucide-react`（`strokeWidth` 1.8–2），不用 emoji；图标按钮必须有可访问名称。
 - 状态：本地 state → URL 参数 → 服务端数据；不引入全局状态库，除非确有必要；能推导的状态不要另存一份。
 - API 类型集中放 `types/api.ts`，字段保持 snake_case，与后端一致，不做无谓转换；时间用 ISO 字符串。
 
@@ -139,7 +141,7 @@ frontend/
 - 语义化 HTML；表单控件必须有 label；图标按钮必须有可访问名称。
 - 键盘可达；`:focus-visible` 必须可见；颜色对比度 ≥ 4.5:1（小字同样适用）。
 - 独立按钮 / 控件至少 44×44px；正文内联控件（如「依据」短语）可随行高，但点击高度不低于 24px，且必须支持键盘聚焦与 Enter / Space 触发。
-- 当前是深色终端配色：次要文字用 `text-fg/55` 及以上；`accent` / `amber` / `warn` / `celadon` 用于深底文字。
+- 两套主题都需对比度 ≥ 4.5:1；次要文字用 `text-fg2` / `text-fg3`；`accent` 用于文字与链接，`accent-fill` 用于填充按钮。
 - 尊重 `prefers-reduced-motion`；动效服务于信息，不做无意义动画。
 - 每个异步视图都要有 loading / empty / error 三种状态；错误文案说清「发生了什么、怎么继续」。
 - 按钮文案用动词，并与结果保持一致（「发送」→「已发送」）；全站术语统一。

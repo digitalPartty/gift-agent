@@ -1,6 +1,6 @@
 "use client";
 
-import { WarningIcon } from "@/components/icons";
+import { Link2, ShieldAlert } from "lucide-react";
 import type { ProfileField, Recommendation } from "@/types/api";
 import { splitReason } from "@/lib/reason";
 import { cn } from "@/lib/utils";
@@ -35,43 +35,22 @@ export function RecommendationCard({
     >
       <article
         className={cn(
-          "hud-corners rounded-[2px] border px-4 py-4 transition-all duration-200 sm:px-5 sm:py-5",
-          active
-            ? "glow-amber border-amber/60 bg-surface-2"
-            : "border-fg/10 bg-surface/45 hover:border-fg/20",
+          "glass-card rounded-[24px] px-4 py-4 transition-all duration-200 sm:px-5 sm:py-5",
+          active && "card-active",
         )}
       >
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="flex items-center gap-2 font-mono text-[10px] tracking-[0.16em] text-accent/85">
-              <span>PROPOSAL_{String(index + 1).padStart(2, "0")}</span>
-              <span className="text-fg/30" aria-hidden="true">
-                {"//"}
-              </span>
-              <span className="text-celadon">{recommendation.category}</span>
-            </p>
-            <h3 className="mt-2 font-wenkai text-[22px] leading-snug text-fg sm:text-[24px]">
+            <p className="text-[11px] font-medium text-fg3">{recommendation.category}</p>
+            <h3 className="mt-1 text-[19px] leading-snug font-semibold tracking-[-0.02em] text-fg sm:text-[21px]">
               {recommendation.name}
             </h3>
+            <p className="mt-1.5 text-[14px] font-semibold text-fg">¥{recommendation.price}</p>
           </div>
-          <div className="shrink-0 text-right">
-            <p className="font-mono text-[19px] text-fg">¥{recommendation.price}</p>
-            <p className="mt-1 font-mono text-[10px] tracking-[0.12em] text-amber">
-              MATCH {recommendation.match_score.toFixed(1)}
-            </p>
-            <div
-              className="mt-1.5 ml-auto h-[3px] w-20 overflow-hidden rounded-full bg-fg/10 sm:w-24"
-              aria-hidden="true"
-            >
-              <div
-                className="h-full rounded-full bg-amber"
-                style={{ width: `${(recommendation.match_score / 5) * 100}%` }}
-              />
-            </div>
-          </div>
+          <MatchRing score={recommendation.match_score} />
         </div>
 
-        <p className="mt-3.5 text-[14.5px] leading-[1.85] text-fg/80">
+        <p className="mt-3 text-[14.5px] leading-[1.75] text-fg">
           {before}
           {evidence && (
             <button
@@ -97,20 +76,23 @@ export function RecommendationCard({
           data-evidence-caption={recommendation.gift_id}
           aria-hidden={!active}
           className={cn(
-            "mt-1.5 flex min-h-[22px] items-start gap-2 font-wenkai text-[12.5px] leading-relaxed transition-opacity duration-200",
+            "mt-1.5 flex min-h-[22px] items-start gap-1.5 text-[12.5px] leading-relaxed transition-opacity duration-200",
             active ? "opacity-100" : "opacity-0",
           )}
         >
-          <span className="mt-[3px] shrink-0 font-mono text-[9px] tracking-[0.14em] text-accent/85">
-            EVIDENCE
-          </span>
-          <span className="text-fg/60">「{source?.quote ?? recommendation.evidence.phrase}」</span>
+          <Link2
+            className="mt-0.5 size-3.5 shrink-0 text-accent"
+            strokeWidth={1.9}
+            aria-hidden="true"
+          />
+          <span className="shrink-0 font-medium text-fg3">依据</span>
+          <span className="text-fg2">「{source?.quote ?? recommendation.evidence.phrase}」</span>
         </p>
 
-        <div className="mt-3 flex gap-2 rounded-[2px] border-l-2 border-warn/60 bg-warn/5 px-3 py-2 text-[13px] leading-relaxed text-warn">
-          <WarningIcon className="mt-0.5 size-3.5 shrink-0" />
+        <div className="mt-3 flex gap-2.5 rounded-[16px] bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] leading-relaxed text-warn">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
           <p className="flex-1">
-            <span className="font-mono text-[10px] tracking-[0.12em]">避雷 // </span>
+            <span className="font-semibold">避雷 </span>
             <span>{recommendation.caution}</span>
           </p>
         </div>
@@ -119,7 +101,7 @@ export function RecommendationCard({
           {recommendation.tags.map((tag) => (
             <li
               key={tag}
-              className="rounded-[2px] border border-fg/10 bg-fg/[0.03] px-2 py-0.5 font-mono text-[10px] text-fg/60"
+              className="rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-accent"
             >
               #{tag}
             </li>
@@ -127,5 +109,47 @@ export function RecommendationCard({
         </ul>
       </article>
     </li>
+  );
+}
+
+function MatchRing({ score }: { score: number }) {
+  const radius = 20;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(5, score));
+  const dash = circumference * (clamped / 5);
+
+  return (
+    <div
+      className="flex shrink-0 flex-col items-center gap-1"
+      role="img"
+      aria-label={`匹配度 ${score.toFixed(1)} / 5`}
+    >
+      <div className="relative flex size-[52px] items-center justify-center">
+        <svg viewBox="0 0 48 48" className="size-[52px] -rotate-90" aria-hidden="true">
+          <circle
+            cx="24"
+            cy="24"
+            r={radius}
+            fill="none"
+            stroke="var(--ring-track)"
+            strokeWidth="4"
+          />
+          <circle
+            cx="24"
+            cy="24"
+            r={radius}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeDasharray={`${dash} ${circumference}`}
+          />
+        </svg>
+        <span className="absolute text-[12.5px] font-semibold tracking-[-0.02em] text-fg">
+          {score.toFixed(1)}
+        </span>
+      </div>
+      <span className="text-[10px] font-medium text-fg3">匹配</span>
+    </div>
   );
 }

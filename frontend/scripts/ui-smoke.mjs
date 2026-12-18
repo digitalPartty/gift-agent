@@ -26,9 +26,10 @@ const check = (name, ok, detail = "") => {
 const browser = await chromium.launch({ executablePath, headless: true });
 
 try {
-  // ---------------------------------------------------------------- desktop
+  // ------------------------------------------------------ desktop (light)
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
+    colorScheme: "light",
     reducedMotion: "no-preference",
   });
   const page = await context.newPage();
@@ -55,11 +56,8 @@ try {
     };
     return {
       title: document.title,
-      fonts: {
-        wenkai: document.fonts.check('16px "LXGW WenKai"'),
-        noto: document.fonts.check('16px "Noto Sans SC Variable"'),
-        mono: document.fonts.check('16px "IBM Plex Mono"'),
-      },
+      theme: document.documentElement.dataset.theme,
+      notoLoaded: document.fonts.check('16px "Noto Sans SC Variable"', "礼物提案"),
       docWidth: document.documentElement.scrollWidth,
       innerWidth,
       header: box("header"),
@@ -69,50 +67,61 @@ try {
       cards: [...document.querySelectorAll("#panel-brief article h3")].map((n) =>
         n.textContent?.trim(),
       ),
-      briefBg: getComputedStyle(document.querySelector("#panel-brief > div")).backgroundColor,
-      paperBg: getComputedStyle(document.body).backgroundColor,
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      briefBg: getComputedStyle(document.querySelector("#panel-brief")).backgroundColor,
+      bodyFont: getComputedStyle(document.body).fontFamily,
       headingFont: getComputedStyle(document.querySelector("#panel-brief h1")).fontFamily,
-      giftNameFont: getComputedStyle(document.querySelector("#panel-brief article h3")).fontFamily,
-      techLayers: {
-        grid: document.querySelectorAll(".tech-grid").length,
-        glow: document.querySelectorAll(".panel-glow").length,
-        beam: document.querySelectorAll(".scan-beam").length,
-      },
+      glassPanels: document.querySelectorAll(".glass-panel").length,
+      glassPills: document.querySelectorAll(".glass-pill").length,
+      iconTiles: document.querySelectorAll(".icon-tile").length,
+      lucideIcons: document.querySelectorAll("svg.lucide").length,
+      wallpaper: !!document.querySelector(".app-wall"),
     };
   });
 
   check("page title", initial.title.includes("Gift Agent"), initial.title);
-  check(
-    "three fonts loaded",
-    Object.values(initial.fonts).every(Boolean),
-    JSON.stringify(initial.fonts),
-  );
+  check("light theme active by default", initial.theme === "light", initial.theme);
+  check("Noto Sans SC loaded", initial.notoLoaded);
   check(
     "no horizontal overflow (desktop)",
     initial.docWidth <= initial.innerWidth,
     `${initial.docWidth}/${initial.innerWidth}`,
   );
-  check("top bar 56px", initial.header?.h === 56);
+  check("top bar 64px", initial.header?.h === 64, String(initial.header?.h));
   check(
-    "desktop split 480 / 960",
-    initial.chat?.w === 480 && initial.brief?.w === 960,
+    "desktop split: chat narrower than brief",
+    (initial.chat?.w ?? 0) >= 360 &&
+      (initial.chat?.w ?? 0) <= 480 &&
+      (initial.brief?.w ?? 0) > (initial.chat?.w ?? 0),
     JSON.stringify([initial.chat, initial.brief]),
   );
   check("brief heading", initial.h1 === "给小周的生日礼物", initial.h1);
   check("three recommendation cards", initial.cards.length === 3, JSON.stringify(initial.cards));
-  check("brief uses void background", initial.briefBg === "rgb(5, 12, 10)", initial.briefBg);
-  check("page uses void background", initial.paperBg === "rgb(5, 12, 10)", initial.paperBg);
   check(
-    "heading uses Noto Sans SC, gift name keeps LXGW WenKai",
-    initial.headingFont.includes("Noto Sans SC Variable") &&
-      initial.giftNameFont.includes("LXGW WenKai"),
-    JSON.stringify([initial.headingFont, initial.giftNameFont]),
+    "light surfaces",
+    initial.bodyBg === "rgb(238, 242, 250)" && initial.briefBg.includes("255, 255, 255"),
+    `${initial.bodyBg} / ${initial.briefBg}`,
   );
   check(
-    "tech surface layers present",
-    initial.techLayers.grid > 0 && initial.techLayers.glow > 0 && initial.techLayers.beam > 0,
-    JSON.stringify(initial.techLayers),
+    "system font stack applied",
+    initial.bodyFont.includes("-apple-system") &&
+      initial.bodyFont.includes("Noto Sans SC Variable"),
+    initial.bodyFont,
   );
+  check(
+    "glass materials present",
+    initial.glassPanels === 2 &&
+      initial.glassPills > 0 &&
+      initial.iconTiles > 0 &&
+      initial.wallpaper,
+    JSON.stringify({
+      glassPanels: initial.glassPanels,
+      glassPills: initial.glassPills,
+      iconTiles: initial.iconTiles,
+      wallpaper: initial.wallpaper,
+    }),
+  );
+  check("lucide icon system present", initial.lucideIcons >= 10, String(initial.lucideIcons));
 
   // Auto reveal of the first evidence line.
   let autoEvidence = true;
@@ -125,7 +134,7 @@ try {
     activePhrase: document.querySelector(".evidence-phrase.is-active")?.textContent?.trim() ?? null,
     activeSource:
       document
-        .querySelector('[data-evidence-source][class*="border-amber"]')
+        .querySelector('[data-evidence-source][class*="source-active"]')
         ?.getAttribute("data-evidence-source") ?? null,
   }));
   check("auto evidence line appears", autoEvidence, JSON.stringify(autoState));
@@ -133,7 +142,7 @@ try {
     "auto evidence points at tripod clue",
     autoState.activePhrase === "一直没买三脚架" && autoState.activeSource === "tripod",
   );
-  await page.screenshot({ path: path.join(shotsDir, "desktop-home.png") });
+  await page.screenshot({ path: path.join(shotsDir, "desktop-light.png") });
 
   // Wait for the auto reveal to go away.
   await page.waitForTimeout(3000);
@@ -149,7 +158,7 @@ try {
       paths: document.querySelectorAll(".evidence-path").length,
       activePhrase:
         document.querySelector(".evidence-phrase.is-active")?.textContent?.trim() ?? null,
-      sourceHighlighted: source?.className.includes("border-amber") ?? false,
+      sourceHighlighted: source?.className.includes("source-active") ?? false,
       captionHidden: caption?.getAttribute("aria-hidden"),
       captionOpacity: caption ? getComputedStyle(caption).opacity : null,
       expanded: document
@@ -169,7 +178,6 @@ try {
       hoverState.captionOpacity === "1" &&
       hoverState.expanded === "true",
   );
-  await page.screenshot({ path: path.join(shotsDir, "desktop-hover.png") });
 
   // Hover away clears.
   await page.mouse.move(20, 20);
@@ -208,14 +216,50 @@ try {
     activePhrase: document.querySelector(".evidence-phrase.is-active")?.textContent?.trim() ?? null,
     caption:
       document.querySelector("#evidence-caption-g-film-starter")?.textContent?.trim() ?? null,
-    sourceBorder: getComputedStyle(document.querySelector('[data-evidence-source="citywalk"]'))
-      .borderColor,
   }));
   check(
     "third card evidence has a visible caption",
     thirdState.activePhrase === "喜欢在城市里随便走走" &&
-      thirdState.caption?.includes("喜欢在城市里随便走走，拍拍照"),
+      (thirdState.caption ?? "").includes("喜欢在城市里随便走走，拍拍照"),
     JSON.stringify(thirdState),
+  );
+
+  // Theme: light -> dark, persist across reload, back to light.
+  await page.getByRole("button", { name: "暗色主题" }).click();
+  await page.waitForTimeout(400);
+  const dark = await page.evaluate(() => ({
+    theme: document.documentElement.dataset.theme,
+    bodyBg: getComputedStyle(document.body).backgroundColor,
+    briefBg: getComputedStyle(document.querySelector("#panel-brief")).backgroundColor,
+    pressed: document.querySelector('button[aria-label="暗色主题"]')?.getAttribute("aria-pressed"),
+    stored: localStorage.getItem("theme"),
+  }));
+  check(
+    "dark theme toggles",
+    dark.theme === "dark" &&
+      dark.bodyBg === "rgb(5, 7, 15)" &&
+      dark.pressed === "true" &&
+      dark.stored === "dark",
+    JSON.stringify(dark),
+  );
+  check(
+    "dark glass changes material",
+    dark.briefBg !== initial.briefBg,
+    `${initial.briefBg} -> ${dark.briefBg}`,
+  );
+  await page.screenshot({ path: path.join(shotsDir, "desktop-dark.png") });
+
+  await page.reload({ waitUntil: "networkidle" });
+  await page.evaluate(() => document.fonts.ready);
+  check(
+    "theme persists after reload",
+    (await page.evaluate(() => document.documentElement.dataset.theme)) === "dark",
+  );
+  await page.getByRole("button", { name: "亮色主题" }).click();
+  await page.waitForTimeout(300);
+  check(
+    "switches back to light theme",
+    (await page.evaluate(() => document.documentElement.dataset.theme)) === "light",
   );
 
   // New chat -> empty state -> scripted flow.
@@ -322,9 +366,10 @@ try {
   check("no console errors (desktop)", errors.length === 0, JSON.stringify(errors.slice(0, 3)));
   await context.close();
 
-  // ----------------------------------------------------------------- mobile
+  // ------------------------------------------------------------- mobile
   const mobileContext = await browser.newContext({
     viewport: { width: 390, height: 844 },
+    colorScheme: "light",
     reducedMotion: "no-preference",
     isMobile: true,
     hasTouch: true,
@@ -405,6 +450,7 @@ try {
     JSON.stringify(mobileDone),
   );
   await mobile.screenshot({ path: path.join(shotsDir, "mobile-done.png") });
+
   const mobileSmallTargets = await mobile.evaluate(() =>
     [...document.querySelectorAll("button:not(.evidence-phrase), textarea")]
       .map((el) => {

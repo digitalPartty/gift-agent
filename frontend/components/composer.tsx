@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpIcon } from "@/components/icons";
+import { ArrowUp, Sparkles } from "lucide-react";
 
 interface ComposerProps {
   suggestions: string[];
@@ -29,25 +29,29 @@ export function Composer({ suggestions, disabled, onSend }: ComposerProps) {
   };
 
   return (
-    <div className="relative z-10 shrink-0 border-t border-fg/10 bg-panel/85 px-5 pt-3 pb-4 backdrop-blur-sm sm:px-7">
+    <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6 sm:pb-5">
       {suggestions.length > 0 && (
-        <div className="mx-auto mb-3 flex w-full max-w-[560px] flex-wrap gap-2">
-          {suggestions.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              onClick={() => onSend(suggestion)}
-              disabled={disabled}
-              className="flex min-h-11 items-center gap-2 rounded-[2px] border border-accent/25 bg-surface/60 px-3.5 py-2 text-left font-wenkai text-[14px] leading-snug text-fg/85 transition hover:border-accent/70 hover:bg-accent/10 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
-            >
-              <span className="font-mono text-[10px] text-accent/80" aria-hidden="true">
-                ↳
-              </span>
-              {suggestion}
-            </button>
-          ))}
+        <div className="mx-auto mb-3 w-full max-w-[560px]">
+          <p className="mb-2 flex items-center gap-1.5 px-1 text-[11px] font-medium text-fg3">
+            <Sparkles className="size-3.5 text-accent" strokeWidth={2} aria-hidden="true" />
+            可以这样回
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {suggestions.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => onSend(suggestion)}
+                disabled={disabled}
+                className="pressable glass-pill min-h-11 rounded-full px-4 py-2 text-left text-[13.5px] leading-snug font-medium text-fg hover:border-[var(--accent)] hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
         </div>
       )}
+
       <form
         className="mx-auto w-full max-w-[560px]"
         onSubmit={(event) => {
@@ -55,7 +59,7 @@ export function Composer({ suggestions, disabled, onSend }: ComposerProps) {
           submit();
         }}
       >
-        <div className="composer-shell hud-corners flex items-end gap-2 rounded-[2px] border border-accent/20 bg-surface/70 p-2">
+        <div className="composer-shell glass-pill flex items-end gap-2 rounded-[26px] p-1.5 pl-4">
           <label htmlFor="chat-input" className="sr-only">
             说说 TA 的喜好
           </label>
@@ -71,21 +75,19 @@ export function Composer({ suggestions, disabled, onSend }: ComposerProps) {
                 submit();
               }
             }}
-            placeholder="输入线索… 再说说 TA 的喜好"
-            className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2.5 text-[15px] leading-relaxed text-fg outline-none placeholder:text-fg/55"
+            placeholder="再说说 TA 的喜好…"
+            className="max-h-32 min-h-11 flex-1 resize-none bg-transparent px-1 py-2.5 text-[15px] leading-relaxed text-fg outline-none placeholder:text-fg3"
           />
           <button
             type="submit"
             disabled={disabled || !value.trim()}
             aria-label="发送"
-            className="send-glow flex size-11 shrink-0 items-center justify-center rounded-[2px] bg-accent text-void transition hover:bg-accent/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-30"
+            className="pressable flex size-11 shrink-0 items-center justify-center rounded-full bg-accent-fill text-white hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-35"
           >
-            <ArrowUpIcon className="size-4" />
+            <ArrowUp className="size-[18px]" strokeWidth={2.2} aria-hidden="true" />
           </button>
         </div>
-        <p className="mt-2 font-mono text-[10px] tracking-[0.08em] text-fg/55">
-          ENTER ↵ 发送 · SHIFT+ENTER 换行
-        </p>
+        <p className="mt-2 px-2 text-[11px] text-fg3">按 Enter 发送 · Shift + Enter 换行</p>
       </form>
     </div>
   );
