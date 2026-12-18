@@ -19,6 +19,21 @@
 
 - [ARCHITECTURE.md](./ARCHITECTURE.md)：总体架构、Agent 工作流、数据模型、API、评测体系、里程碑
 
+## 本地开发数据库
+
+数据库运行在 ora-vpn 的 Docker 栈 `/opt/stacks/gift-agent-db`（PostgreSQL 16 + pgvector 1.0.0），只监听 VPS 的 `127.0.0.1:5432`，不开放公网。
+
+1. 本机启动 SSH 隧道（需要 `~/.ssh/config` 里有 `ora-vpn` 别名）：
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/db-tunnel.ps1
+   ```
+
+2. 本地 `.env` 使用 `DATABASE_URL=postgresql+asyncpg://gift_app:<password>@127.0.0.1:15432/gift_agent`（模板见 `.env.example`）。
+3. DBX 里的连接 `gift-agent (ora-vpn)` 指向 `127.0.0.1:15432 / gift_agent`，同样依赖隧道。
+
+VPS 上的栈定义见 `infra/db/compose.yaml`；真实密码只在 VPS 的 `/opt/stacks/gift-agent-db/.env` 和本地 `.env`，均不进 Git。
+
 ## 下一步
 
 - [ ] 搭仓库骨架（backend / frontend / docker-compose）
