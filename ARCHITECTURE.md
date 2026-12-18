@@ -1,0 +1,480 @@
+# Gift Agent 架构设计
+
+> 项目代号：gift-agent（暂定名）
+> 版本：v0.1（规划阶段）
+> 最后更新：2026-12-18
+
+## 1. 项目定位
+
+一个对话式的送礼推荐智能体：通过多轮对话了解收礼人，检索并筛选候选礼物，给出带理由和避雷提示的推荐方案。
+
+核心判断：送礼是**决策辅助**问题，不是商品搜索问题。用户缺的不是列表，而是"送什么既合适又不踩雷"的判断。
+
+目标优先级：
+
+1. **技术目标（首要）**：做一个有工程深度的 LangGraph 智能体项目，作为简历亮点。
+2. **产品目标（次要）**：先跑通可用的体验，商业化验证后置。
+
+### 1.1 v1 范围
+
+**做：**
+
+- 先跑通单一场景（如"送对象/朋友生日礼物"），关系和场合可扩展
+- 对话式画像采集，信息不足时多轮追问
+- 基于自建礼物库的检索、打分、推荐理由与避雷提示
+- 流式聊天界面 + 结构化推荐卡片
+- 评测集 + LLM-as-judge 评估
+
+**不做（v1）：**
+
+- 支付、账号体系、电商下单
+- 多智能体
+- 大规模爬虫、实时价格与库存
+- 移动端 App / 小程序
+
+## 2. 总体架构
+
+```mermaid
+flowchart LR
+    subgraph Client["Next.js 前端"]
+        UI["聊天界面 + 推荐卡片"]
+    end
+    subgraph Server["FastAPI 后端"]
+        API["API / SSE"]
+        G["LangGraph 状态图"]
+        R["检索与排序"]
+    end
+    subgraph Data["PostgreSQL 16 + pgvector"]
+        T[("业务表<br/>gifts / recipients / gift_history")]
+        CP[("LangGraph checkpoint")]
+        ST[("LangGraph store")]
+    end
+    LLM["LLM API<br/>小模型 + 强模型"]
+    OBS["LangSmith / Langfuse"]
+
+    UI <-->|"HTTP + SSE"| API
+    API --> G
+    G --> R --> T
+    G --> LLM
+    G --> CP
+    G --> ST
+    G -.->|trace| OBS
+```
+
+| 层 | 技术 | 职责 |
+|---|---|---|
+| 前端 | Next.js（App Router）+ TypeScript + Tailwind | 对话交互、SSE 流式渲染、推荐卡片、档案页 |
+| 后端 | Python 3.12 + FastAPI + Pydantic v2 | API、SSE、业务逻辑、图执行入口 |
+| 编排 | LangGraph | 状态机、条件路由、checkpoint、重试回退 |
+| 数据库 | PostgreSQL 16 + pgvector | 业务数据、向量检索、checkpoint、store |
+| 模型 | OpenAI 兼容 API | 画像抽取、追问、排序、理由、评审 |
+| 可观测 | LangSmith（或 Langfuse） | trace、token 成本、评测 |
+
+### 2.1 关键选型决策
+
+| 决策 | 选择 | 理由 | 未选 |
+|---|---|---|---|
+| 编排框架 | LangGraph（Python） | 需要带循环的状态机：条件边、checkpoint、interrupt、Store；与 Python 后端一致 | pi（TS 优先，栈不匹配）；手写状态机（无现成 checkpoint 与评测生态） |
+| 短期记忆 | AsyncPostgresSaver（langgraph-checkpoint-postgres） | 与业务同库，按 thread_id 恢复 | MemorySaver（不持久）；Redis（多一个组件） |
+| 长期记忆 | LangGraph Store 的 Postgres 实现 | 按 namespace 存收礼人档案，跨会话 | 自建 profile 表（也可作为业务视图共存） |
+| 检索 | 先 SQL 标签过滤 + LLM 重排，二期加 pgvector | 几百条数据时确定性过滤更稳、更可解释 | 一开始就上向量混合检索（收益低、复杂度高） |
+| 模型接入 | 小模型 + 强模型分级 | 抽取/追问用便宜模型，排序/理由/评审用强模型 | 全部用同一强模型（成本高） |
+| 可观测 | LangSmith 起步 | 与 LangGraph 集成最省事 | Langfuse（可自托管，后期可选） |
+
+## 3. Agent 设计
+
+### 3.1 设计原则
+
+1. 确定性的流程用代码写，模糊判断才交给模型。
+2. 每一步结构化输出（Pydantic / JSON Schema）。
+3. 推荐必须 grounded 在礼物库字段上，理由不能编造。
+4. 单 agent + 工具 + 状态机，不做多智能体。
+5. 有评测才能迭代。
+
+### 3.2 状态定义
+
+```python
+from typing import Annotated, Literal
+from typing_extensions import TypedDict
+from langgraph.graph.message import add_messages
+
+class GiftProfile(TypedDict, total=False):
+    recipient_name: str | None
+    relation: Literal["partner", "friend", "parent", "colleague", "other"] | None
+    occasion: str | None
+    budget_min: int | None
+    budget_max: int | None
+    interests: list[str]
+    traits: list[str]
+    already_has: list[str]
+    taboos: list[str]
+    gift_style: list[str]  # practical / experience / keepsake / creative
+
+class AgentState(TypedDict):
+    messages: Annotated[list, add_messages]  # 对话历史
+    profile: GiftProfile                     # 结构化收礼人画像
+    missing_fields: list[str]                # 待补全字段
+    candidates: list[dict]                   # 检索候选
+    ranked: list[dict]                       # 打分排序结果
+    recommendations: list[dict]              # 最终推荐
+    critique: dict | None                    # 评审结果
+    retry_count: int                         # 回退重试计数
+    stage: str                               # 当前阶段（调试/前端展示用）
+```
+
+### 3.3 工作流
+
+```mermaid
+flowchart TD
+    S((START)) --> E["extract_profile<br/>小模型抽取画像"]
+    E --> C{"check_profile<br/>关键字段齐了吗?"}
+    C -- 缺 --> I["interview<br/>生成下一个追问"] --> END1((END))
+    C -- 齐 --> R["retrieve_candidates<br/>SQL 过滤候选"] --> K["rank_candidates<br/>LLM rubric 打分"]
+    K --> P["compose<br/>理由 + 避雷"] --> X{"critic<br/>校验"}
+    X -- 通过 --> F["finalize<br/>输出卡片"] --> END2((END))
+    X -- "不通过 且 retry < 2" --> K
+    X -- "不通过 且 retry >= 2" --> F
+```
+
+| 节点 | 职责 | 模型 |
+|---|---|---|
+| extract_profile | 从对话增量抽取并合并 GiftProfile | 小模型，结构化输出 |
+| check_profile | 确定性检查关键字段：relation、occasion、budget | 无 |
+| interview | 针对缺失字段生成一句自然追问 | 小模型 |
+| retrieve_candidates | SQL 过滤：预算 / 关系 / 场合 / 标签 / 未送过 | 无 |
+| rank_candidates | 按 rubric 打分，取 Top 3~5，保证多样性 | 强模型 |
+| compose | 为每个推荐写理由 + 避雷提示 | 强模型 |
+| critic | 校验预算 / 重复 / 合适性 / 理由是否有据 | 规则 + 强模型 |
+| finalize | 组装输出、落库 | 无 |
+
+### 3.4 多轮对话与恢复
+
+- 一次用户消息 = 一次 `graph.astream(..., config={"configurable": {"thread_id": thread_id}})` 调用。
+- `thread_id` 与 conversations 表一一对应。
+- 每轮从 START 重新进入，checkpointer 自动恢复 messages、profile 等状态。
+- `check_profile` 发现信息缺失时，走 interview 生成追问后直接 END，等用户下一条消息。
+- 只有需要用户明确确认时才用 `interrupt()`（如预算超限、敏感场合），v1 可不用。
+
+### 3.5 打分 Rubric
+
+| 维度 | 权重 | 说明 |
+|---|---|---|
+| 相关性 relevance | 0.35 | 是否符合兴趣与画像 |
+| 惊喜度 surprise | 0.20 | 是否"喜欢但舍不得买"，避免无聊礼物 |
+| 场合与关系匹配 | 0.20 | suitable_relations / occasions 命中 |
+| 预算匹配 | 0.15 | 落在预算区间内 |
+| 风险 penalty | -0.10 | 禁忌、过敏、尺码、易踩雷 |
+
+输出要求：每个候选 0–5 分 + 一句依据 + 是否违规；最终选 3–5 个，同品类不超过 2 个。
+
+### 3.6 Critic 校验清单
+
+确定性检查：
+
+- [ ] 价格落在预算区间（容差 10%）
+- [ ] 不在该收礼人的 gift_history 中
+- [ ] relation / occasion 在可送范围内
+- [ ] 每个理由中的商品属性都能在 gifts 表字段中找到依据（grounding）
+- [ ] 多样性：Top 3 至少 2 个不同品类
+
+LLM 评审：
+
+- [ ] 场合 / 关系是否得体
+- [ ] 是否可能触犯禁忌
+- [ ] 语气是否自然、不生硬
+
+不通过 → 带上 critique 反馈回到 rank_candidates 重排；`retry_count >= 2` 时保留最好结果并标注警告。
+
+## 4. 数据模型
+
+### 4.1 业务表
+
+```sql
+-- 用户（v1 可匿名设备 id，后续再接登录）
+users (id uuid pk, created_at timestamptz)
+
+-- 收礼人档案（长期记忆的业务视图）
+recipients (
+  id uuid pk,
+  user_id uuid fk,
+  name text,
+  relation text,
+  birthday date,
+  profile jsonb,          -- 兴趣 / 禁忌 / 尺码 / 偏好
+  created_at, updated_at
+)
+
+-- 礼物库
+gifts (
+  id uuid pk,
+  name text not null,
+  category text,
+  price_min int, price_max int, currency text default 'CNY',
+  description text,
+  tags text[],
+  suitable_relations text[],
+  occasions text[],
+  style text[],           -- practical / experience / keepsake / creative
+  reason_hint text,       -- 可复用的推荐角度
+  risk_notes text,        -- 避雷提示
+  buy_url text, image_url text,
+  is_active bool default true,
+  embedding vector(1024), -- 二期
+  created_at timestamptz
+)
+
+-- 送礼历史
+gift_history (
+  id uuid pk,
+  recipient_id uuid fk,
+  gift_id uuid fk null,
+  occasion text,
+  gifted_at date,
+  feedback text,
+  created_at timestamptz
+)
+
+-- 会话元数据
+conversations (
+  id uuid pk,
+  user_id uuid fk,
+  thread_id text unique not null,  -- = LangGraph thread_id
+  recipient_id uuid null,
+  title text,
+  created_at, updated_at
+)
+
+-- 推荐结果
+recommendations (
+  id uuid pk,
+  conversation_id uuid fk,
+  gift_id uuid fk,
+  reason text,
+  caution text,
+  scores jsonb,
+  created_at timestamptz
+)
+```
+
+LangGraph 自动创建的表：`checkpoints`、`checkpoint_writes`、`checkpoint_blobs`、`checkpoint_migrations`（由 `AsyncPostgresSaver.setup()` 创建）；`store`（由 `AsyncPostgresStore.setup()` 创建）。
+
+索引：
+
+- `gifts` 上对 `tags`、`suitable_relations`、`occasions` 建 GIN 索引
+- `gifts` 上对 `price_min` / `price_max` 建 btree
+- `gifts.embedding` 建 HNSW 索引（二期）
+- `gift_history(recipient_id, gift_id)` 联合索引
+
+### 4.2 记忆分层
+
+| 层 | 载体 | 生命周期 | 内容 |
+|---|---|---|---|
+| 会话内 | LangGraph checkpointer | 单 thread | messages、profile、候选、critique |
+| 长期 | LangGraph store | 跨会话 | 收礼人画像、偏好、禁忌、历史反馈 |
+| 业务数据 | PostgreSQL 业务表 | 永久 | gifts、gift_history、recommendations |
+| 语义 | pgvector | 二期 | 礼物 embedding |
+
+Namespace 建议：`("recipient_profile", user_id, recipient_id)`、`("gift_history", recipient_id)`。
+
+## 5. API 设计
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | /api/conversations | 新建会话，返回 conversation id 与 thread_id |
+| POST | /api/conversations/{id}/messages | 发送消息，SSE 流式返回 |
+| GET | /api/conversations/{id} | 会话详情 + 历史消息 |
+| GET | /api/conversations | 会话列表 |
+| GET/POST/PATCH | /api/recipients | 收礼人档案 CRUD |
+| GET | /api/gifts | 礼物库查询（管理 / 调试） |
+| GET | /health | 健康检查 |
+
+SSE 事件类型：
+
+| 事件 | 数据 |
+|---|---|
+| `token` | 文本增量 |
+| `stage` | 当前节点 / 阶段 |
+| `recommendation` | 结构化推荐卡片 |
+| `done` | 结束 |
+| `error` | 错误 |
+
+推荐卡片结构示例：
+
+```json
+{
+  "gift_id": "…",
+  "name": "…",
+  "price": 399,
+  "reason": "…",
+  "caution": "…",
+  "scores": { "relevance": 4.5, "surprise": 4, "occasion": 5, "budget": 5 }
+}
+```
+
+流式实现：`graph.astream(..., stream_mode=["updates", "messages"])` → FastAPI `StreamingResponse(media_type="text/event-stream")`。
+
+## 6. 检索与推荐
+
+### 6.1 检索流程
+
+1. **硬过滤（SQL）**：预算区间重叠、relation = ANY(suitable_relations)、occasion = ANY(occasions)、is_active、不在 gift_history 中。
+2. **宽召回**：若候选 < 5，放宽标签条件（仅保留预算 + relation）。
+3. **重排**：LLM 按 rubric 打分。
+4. **多样性**：每品类最多 2 个。
+5. **理由生成**：grounded 到候选字段。
+
+### 6.2 向量检索（二期）
+
+- 礼物 embedding 文本：name + category + description + tags + style
+- 查询向量：profile 的 interests + traits + occasion 拼成一段
+- 混合打分：0.5 × 标签命中 + 0.5 × cosine 相似度，HNSW 索引
+
+## 7. 评测体系
+
+### 7.1 评测集
+
+`evals/scenarios.yaml` 每条：
+
+```yaml
+- id: partner-birthday-001
+  user_story: "女朋友下周生日，预算 500 以内，她喜欢摄影但一直没买三脚架…"
+  expected:
+    relation: partner
+    occasion: birthday
+    budget_max: 500
+    must_avoid: ["已经有的相机"]
+    should_have_tags: ["photography"]
+  turns: []  # 可选的模拟对话
+```
+
+### 7.2 指标
+
+| 指标 | 方法 | 目标 |
+|---|---|---|
+| 画像抽取准确率 | 字段级对比 expected | ≥ 90% |
+| 约束满足率 | 预算 / 关系 / 场合 规则校验 | 100% |
+| 推荐相关性 | LLM-as-judge 1–5 | ≥ 4.0 |
+| 理由有据率 | grounding 校验 | ≥ 95% |
+| 避雷率 | 不出现 must_avoid | 100% |
+| 多样性 | 不同品类数 / 推荐数 | ≥ 0.6 |
+| 平均追问轮数 | 计数 | ≤ 3 |
+| 延迟 / token 成本 | trace 统计 | 记录并回归 |
+
+### 7.3 方法
+
+- 确定性检查放 pytest
+- LLM-as-judge 使用固定 rubric 与固定 judge 模型，记录 judge 版本
+- pairwise 对比不同 prompt / 模型版本
+- 结果存 `evals/results/<date>.json`
+- CI 跑子集
+
+## 8. 可观测性与成本
+
+- LangSmith：`LANGSMITH_TRACING=true`、`LANGSMITH_API_KEY`、`LANGSMITH_PROJECT=gift-agent`
+- metadata：conversation_id、thread_id、node、model、prompt_version
+- 统计：每轮 token in/out、成本、延迟；节点级明细
+- 降本：小模型做抽取 / 追问，强模型仅用于 rank / compose / critic；prompt caching；截断历史；缓存 embedding
+
+## 9. 安全与隐私
+
+- 收礼人信息属个人数据：最小化收集，按 user_id 隔离
+- trace 脱敏（mask PII），不记录 API key
+- 用户输入视为数据而非指令（防 prompt injection）；不暴露任意工具
+- 输出校验：JSON Schema；购买链接白名单 / 校验
+- 限流 + 单用户每日调用上限
+
+## 10. 仓库结构
+
+```
+gift-agent/
+├── README.md
+├── ARCHITECTURE.md
+├── docker-compose.yml
+├── .env.example
+├── backend/
+│   ├── pyproject.toml
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── config.py
+│   │   ├── api/
+│   │   │   ├── conversations.py
+│   │   │   ├── recipients.py
+│   │   │   └── gifts.py
+│   │   ├── graph/
+│   │   │   ├── state.py
+│   │   │   ├── builder.py
+│   │   │   └── nodes/
+│   │   │       ├── extract_profile.py
+│   │   │       ├── check_profile.py
+│   │   │       ├── interview.py
+│   │   │       ├── retrieve.py
+│   │   │       ├── rank.py
+│   │   │       ├── compose.py
+│   │   │       ├── critic.py
+│   │   │       └── finalize.py
+│   │   ├── db/
+│   │   │   ├── session.py
+│   │   │   ├── models.py
+│   │   │   └── migrations/
+│   │   ├── retrieval/
+│   │   ├── services/
+│   │   │   ├── llm.py
+│   │   │   └── prompts/
+│   │   └── schemas/
+│   ├── evals/
+│   │   ├── scenarios.yaml
+│   │   └── run_eval.py
+│   ├── scripts/
+│   │   └── seed_gifts.py
+│   └── tests/
+├── frontend/
+│   ├── app/
+│   ├── components/
+│   ├── lib/
+│   └── package.json
+└── data/
+    └── gifts.seed.json
+```
+
+## 11. 里程碑
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| M0 周末 | 骨架 + 对话画像 + 检索排序 + 理由 + 卡片 UI | 一次完整对话能给出 3 条带理由的推荐 |
+| M1 | critic 回退、长期记忆、评测集 30 条 | 约束满足率 100%，有评测报告 |
+| M2 | 部署上线、LangSmith、成本面板 | 公网可访问，trace 可展示 |
+| M3 | 扩展场景、反馈闭环、pgvector 混合检索 | — |
+
+### 周末两天排期
+
+| 时间 | 任务 |
+|---|---|
+| 周六上午 | 仓库骨架，docker-compose 起 postgres + pgvector，建表，种子 60–100 条礼物 |
+| 周六下午 | state + extract / check / interview + PostgresSaver，终端验证多轮追问 |
+| 周日上午 | retrieve / rank / compose / critic，SSE 接口，前端聊天 + 卡片 |
+| 周日下午 | 评测集 20–30 条 + judge，LangSmith，部署，README |
+
+## 12. 风险与取舍
+
+| 风险 | 应对 |
+|---|---|
+| 推荐模板化、千篇一律 | 数据带 reason_hint；rubric 加惊喜度；用评测对比 |
+| 模型幻觉价格 / 商品 | 只从 gifts 表候选中选；grounding 校验 |
+| 礼物库质量差 | 先人工整理 + 模型辅助打标，人工过一遍 |
+| 多轮追问啰嗦 | 限制追问轮数 ≤ 3，每轮只问一个最关键字段 |
+| LangGraph 概念多、学习成本 | 先只用一个图 + 一个循环；不用子图 / 多 agent |
+| 中文全文检索弱 | 以标签过滤为主，二期向量检索；不上 zhparser |
+
+## 13. 待定事项
+
+- [ ] 模型供应商与具体型号（DeepSeek / Qwen / Claude / GPT）
+- [ ] 部署平台
+- [ ] 项目正式名称
+- [ ] 是否做用户登录（v1 匿名设备 id）
+
+## 参考
+
+- [LangGraph 文档](https://docs.langchain.com/oss/python/langgraph/overview)
+- [LangGraph Persistence](https://docs.langchain.com/oss/python/langgraph/persistence)
+- [LangGraph Stores](https://docs.langchain.com/oss/python/langgraph/stores)
+- [pi（earendil-works/pi）](https://github.com/earendil-works/pi)
