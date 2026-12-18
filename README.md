@@ -73,7 +73,8 @@ gift-agent/
 ├── ARCHITECTURE.md          # 架构设计
 ├── docs/
 │   ├── PLAN.md              # 基础开发计划
-│   └── CODING_STANDARDS.md  # 前后端代码规范
+│   ├── CODING_STANDARDS.md  # 前后端代码规范
+│   └── DESIGN_SYSTEM.md     # 视觉与交互规范（Apple Liquid Glass 风格 + 双主题）
 ├── infra/db/                # 数据库 Docker 栈（compose.yaml + .env.example）
 ├── scripts/db-tunnel.ps1    # 本地 SSH 隧道
 ├── backend/                 # FastAPI + LangGraph（规划中）
@@ -181,6 +182,7 @@ pnpm verify:ui   # 需先运行 pnpm dev
 ## 贡献
 
 - 代码规范：[docs/CODING_STANDARDS.md](./docs/CODING_STANDARDS.md)
+- 视觉与交互规范：[docs/DESIGN_SYSTEM.md](./docs/DESIGN_SYSTEM.md)
 - 提交信息使用 Conventional Commits（`feat:` / `fix:` / `docs:` / `refactor:` / `test:` / `chore:` / `ci:`）
 - 从 `main` 切短分支开发，PR 合并前保证 lint / typecheck / test 通过
 
@@ -189,6 +191,7 @@ pnpm verify:ui   # 需先运行 pnpm dev
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — 总体架构、Agent 工作流、数据模型、API、评测体系
 - [docs/PLAN.md](./docs/PLAN.md) — 基础开发计划与验收标准
 - [docs/CODING_STANDARDS.md](./docs/CODING_STANDARDS.md) — 前端 / 后端代码规范
+- [docs/DESIGN_SYSTEM.md](./docs/DESIGN_SYSTEM.md) — 视觉与交互规范、主题 token、组件与图标约定
 
 ## License
 

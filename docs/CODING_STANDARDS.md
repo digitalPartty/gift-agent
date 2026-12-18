@@ -125,6 +125,7 @@ frontend/
 
 ### 2.3 组件与数据
 
+- 视觉、材质、圆角、图标与主题 token 的完整规范见 [DESIGN_SYSTEM.md](./DESIGN_SYSTEM.md)；本节只列与编码相关的约束。
 - **Server Components 优先**；只在需要状态 / 事件 / 浏览器 API 时用 `"use client"`，并尽量放在叶子组件。
 - 数据获取尽量在服务端；客户端请求统一走 `lib/api.ts`；SSE 封装在 `hooks/use-chat-stream.ts`，不散落在组件里。
 - 组件文件名 PascalCase 且与组件同名（`RecommendationCard.tsx`）；组件用命名导出，只有 Next.js 路由文件用 default export。

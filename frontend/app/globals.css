@@ -5,9 +5,6 @@
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable",
     "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC Variable", "Microsoft YaHei",
     sans-serif;
-  --font-mono-app:
-    ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Noto Sans SC Variable", monospace;
-
   --bg: #eef2fa;
   --wall-a: rgb(186 213 255 / 0.9);
   --wall-b: rgb(224 206 255 / 0.85);
@@ -25,9 +22,6 @@
   --green: #1b7a35;
   --green-soft: rgb(52 199 89 / 0.16);
 
-  --line: rgb(60 60 67 / 0.12);
-  --line-strong: rgb(60 60 67 / 0.2);
-
   --glass: rgb(255 255 255 / 0.55);
   --glass-card: rgb(255 255 255 / 0.5);
   --glass-strong: rgb(255 255 255 / 0.72);
@@ -42,7 +36,6 @@
   --shadow-card: 0 12px 32px -18px rgb(30 41 90 / 0.24);
   --shadow-small: 0 4px 14px -6px rgb(30 41 90 / 0.16);
   --ring-track: rgb(60 60 67 / 0.12);
-  --skeleton: rgb(60 60 67 / 0.08);
 }
 
 :root[data-theme="dark"] {
@@ -63,9 +56,6 @@
   --green: #30d158;
   --green-soft: rgb(48 209 88 / 0.16);
 
-  --line: rgb(255 255 255 / 0.1);
-  --line-strong: rgb(255 255 255 / 0.18);
-
   --glass: rgb(22 22 30 / 0.58);
   --glass-card: rgb(40 40 52 / 0.5);
   --glass-strong: rgb(50 50 62 / 0.72);
@@ -80,7 +70,6 @@
   --shadow-card: 0 14px 40px -22px rgb(0 0 0 / 0.7);
   --shadow-small: 0 6px 18px -8px rgb(0 0 0 / 0.5);
   --ring-track: rgb(255 255 255 / 0.12);
-  --skeleton: rgb(255 255 255 / 0.07);
 }
 
 @theme inline {
@@ -91,10 +80,7 @@
   --color-accent-fill: var(--accent-fill);
   --color-warn: var(--warn);
   --color-green: var(--green);
-  --color-line: var(--line);
-  --color-line-strong: var(--line-strong);
   --font-sans: var(--font-app);
-  --font-mono: var(--font-mono-app);
 }
 
 :root {
