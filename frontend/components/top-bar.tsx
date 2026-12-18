@@ -2,27 +2,37 @@ import { PlusIcon } from "@/components/icons";
 
 export function TopBar({ onNewChat }: { onNewChat: () => void }) {
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-ink/10 bg-paper px-4 sm:px-6">
-      <div className="flex min-w-0 items-baseline gap-2.5">
-        <span className="shrink-0 font-mono text-[15px] font-semibold tracking-tight text-ink">
-          gift-agent
+    <header className="relative z-40 flex h-14 shrink-0 items-center justify-between border-b border-accent/15 bg-panel/90 px-4 backdrop-blur-sm sm:px-6">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="relative flex size-7 shrink-0 items-center justify-center rounded-[3px] border border-accent/40 bg-accent/10">
+          <span className="font-mono text-[13px] font-semibold text-accent">g</span>
           <span
-            className="ml-0.5 inline-block size-1.5 rounded-full bg-apricot align-middle"
+            className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-amber"
             aria-hidden="true"
           />
         </span>
-        <span className="hidden truncate font-wenkai text-[13px] text-ink/65 md:inline">
-          把「送什么」聊成「就送这个」
+        <span className="flex min-w-0 flex-col leading-none">
+          <span className="font-mono text-[14px] font-semibold tracking-tight text-fg">
+            gift-agent<span className="ml-1 text-accent">{"//"}</span>
+          </span>
+          <span className="mt-1 hidden font-mono text-[9px] tracking-[0.2em] text-fg/55 sm:block">
+            GIFT DECISION CONSOLE
+          </span>
         </span>
       </div>
+
       <div className="flex shrink-0 items-center gap-2.5">
-        <span className="hidden rounded-full border border-ink/15 px-2.5 py-0.5 font-mono text-[10px] text-ink/65 sm:inline">
-          演示数据
+        <span className="hidden items-center gap-2 rounded-[2px] border border-accent/20 bg-accent/5 px-2.5 py-1 font-mono text-[10px] tracking-[0.12em] text-accent/90 sm:inline-flex">
+          <span
+            className="size-1.5 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          DEMO FEED
         </span>
         <button
           type="button"
           onClick={onNewChat}
-          className="inline-flex h-11 items-center gap-1.5 rounded-[2px] border border-ink/15 px-3.5 text-[13px] text-ink/80 transition hover:border-ink/40 hover:bg-white/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          className="inline-flex h-11 items-center gap-1.5 rounded-[2px] border border-accent/30 bg-accent/5 px-3.5 font-mono text-[11px] tracking-[0.08em] text-fg transition hover:border-accent/70 hover:bg-accent/10 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <PlusIcon className="size-3.5" />
           新对话

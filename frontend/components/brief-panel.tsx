@@ -148,8 +148,19 @@ export function BriefPanel({ brief }: { brief: GiftBrief }) {
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-ink text-paper">
-      <div ref={scrollRef} className="brief-scroll min-h-0 flex-1 overflow-y-auto">
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-void">
+      <div aria-hidden="true" className="panel-glow pointer-events-none absolute inset-0" />
+      <div
+        aria-hidden="true"
+        className="tech-grid tech-grid-fade pointer-events-none absolute inset-0 opacity-70"
+      />
+      <div
+        aria-hidden="true"
+        className="scanlines pointer-events-none absolute inset-0 opacity-50"
+      />
+      <div aria-hidden="true" className="scan-beam" />
+
+      <div ref={scrollRef} className="brief-scroll relative z-10 min-h-0 flex-1 overflow-y-auto">
         <div
           ref={contentRef}
           className="relative mx-auto w-full max-w-[780px] px-5 pt-7 pb-16 sm:px-8 lg:px-10 lg:pt-10 lg:pb-16"
@@ -160,16 +171,24 @@ export function BriefPanel({ brief }: { brief: GiftBrief }) {
             <>
               <header className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <p className="font-mono text-[10px] tracking-[0.2em] text-celadon">
-                    GIFTING BRIEF · 礼物提案
+                  <p className="flex items-center gap-2 font-mono text-[10px] tracking-[0.2em] text-accent/90">
+                    <span
+                      className="size-1.5 rounded-full bg-accent shadow-[0_0_8px_var(--color-accent)]"
+                      aria-hidden="true"
+                    />
+                    GIFTING BRIEF // 礼物提案
                   </p>
-                  <h1 className="mt-3 font-wenkai text-[30px] leading-[1.2] tracking-tight sm:text-[34px] lg:text-[38px]">
+                  <h1 className="mt-3 font-sans text-[30px] leading-[1.2] font-semibold tracking-tight text-fg sm:text-[34px] lg:text-[38px]">
                     {brief.title}
                   </h1>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11.5px] text-paper/60">
+                  <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tracking-[0.06em] text-fg/55">
                     {brief.meta.map((item, index) => (
                       <span key={item} className="inline-flex items-center gap-3">
-                        {index > 0 && <span className="h-3 w-px bg-paper/25" aria-hidden="true" />}
+                        {index > 0 && (
+                          <span className="text-accent/40" aria-hidden="true">
+                            /
+                          </span>
+                        )}
                         {item}
                       </span>
                     ))}
@@ -178,31 +197,32 @@ export function BriefPanel({ brief }: { brief: GiftBrief }) {
                 {brief.stage === "done" && <Seal />}
               </header>
 
-              <section
-                className="mt-7 border-t border-paper/10 pt-5"
-                aria-labelledby="known-heading"
-              >
+              <section className="mt-7 border-t border-fg/10 pt-5" aria-labelledby="known-heading">
                 <div className="flex items-baseline justify-between gap-4">
                   <h2
                     id="known-heading"
-                    className="font-mono text-[10px] tracking-[0.2em] text-paper/60"
+                    className="font-mono text-[10px] tracking-[0.2em] text-fg/55"
                   >
-                    已知 <span className="ml-1 text-celadon">{brief.fields.length}</span>
+                    <span className="text-accent">EVIDENCE BASE</span>
+                    <span className="mx-1.5 text-fg/30" aria-hidden="true">
+                      {"//"}
+                    </span>
+                    已知 <span className="text-accent">{brief.fields.length}</span>
                   </h2>
-                  <p className="hidden font-mono text-[10px] text-paper/55 sm:block">
-                    悬停划线，追到原话
+                  <p className="hidden font-mono text-[10px] tracking-[0.08em] text-fg/55 sm:block">
+                    HOVER TO TRACE // 悬停划线
                   </p>
                 </div>
                 <ProfileFieldList fields={brief.fields} activeSourceId={activeSource?.id ?? null} />
                 {brief.missing.length > 0 && (
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[10px] tracking-[0.16em] text-apricot">
-                      还差
+                    <span className="font-mono text-[10px] tracking-[0.16em] text-amber">
+                      AWAITING
                     </span>
                     {brief.missing.map((item) => (
                       <span
                         key={item}
-                        className="rounded-full border border-paper/15 px-2.5 py-0.5 font-mono text-[10.5px] text-paper/60"
+                        className="rounded-[2px] border border-dashed border-amber/40 px-2.5 py-1 font-mono text-[10.5px] text-amber/90"
                       >
                         {item}
                       </span>
@@ -212,19 +232,22 @@ export function BriefPanel({ brief }: { brief: GiftBrief }) {
               </section>
 
               {brief.stage === "generating" && (
-                <section className="mt-8 border-t border-paper/10 pt-6" aria-live="polite">
-                  <p className="flex items-center gap-2.5 font-mono text-[11px] text-paper/60">
+                <section className="mt-8 border-t border-fg/10 pt-6" aria-live="polite">
+                  <p className="flex items-center gap-2.5 font-mono text-[11px] tracking-[0.08em] text-accent">
                     <span
-                      className="inline-block size-1.5 animate-pulse rounded-full bg-apricot motion-reduce:animate-none"
+                      className="inline-block size-1.5 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
                       aria-hidden="true"
                     />
                     {brief.progress ?? "正在筛选…"}
+                    <span className="terminal-caret" aria-hidden="true">
+                      ▌
+                    </span>
                   </p>
                   <div className="mt-5 space-y-3" aria-hidden="true">
-                    {[0, 1].map((index) => (
+                    {[0, 1, 2].map((index) => (
                       <div
                         key={index}
-                        className="h-[148px] animate-pulse rounded-[3px] border border-paper/10 bg-paper/5 motion-reduce:animate-none"
+                        className="h-[132px] animate-pulse rounded-[2px] border border-fg/10 bg-surface/30 motion-reduce:animate-none"
                       />
                     ))}
                   </div>
@@ -233,21 +256,27 @@ export function BriefPanel({ brief }: { brief: GiftBrief }) {
 
               {brief.stage === "done" && brief.recommendations.length > 0 && (
                 <section
-                  className="mt-8 border-t border-paper/10 pt-6"
+                  className="mt-8 border-t border-fg/10 pt-6"
                   aria-labelledby="proposals-heading"
                 >
                   <div className="flex items-end justify-between gap-4">
                     <div>
-                      <p className="font-mono text-[10px] tracking-[0.2em] text-celadon">提案</p>
+                      <p className="flex items-center gap-2 font-mono text-[10px] tracking-[0.2em] text-accent/90">
+                        <span>PROPOSALS</span>
+                        <span className="text-fg/30" aria-hidden="true">
+                          {"//"}
+                        </span>
+                        <span>提案</span>
+                      </p>
                       <h2
                         id="proposals-heading"
-                        className="mt-1.5 font-wenkai text-[22px] leading-snug sm:text-[24px]"
+                        className="mt-2 font-sans text-[21px] leading-snug font-semibold tracking-tight sm:text-[24px]"
                       >
                         这 {brief.recommendations.length} 个，都能说清理由
                       </h2>
                     </div>
-                    <p className="hidden shrink-0 font-mono text-[10px] text-paper/55 sm:block">
-                      按匹配度排序
+                    <p className="hidden shrink-0 font-mono text-[10px] tracking-[0.1em] text-fg/55 sm:block">
+                      SORTED BY MATCH
                     </p>
                   </div>
                   <ol className="mt-4 space-y-3">
@@ -281,9 +310,10 @@ function Seal() {
   return (
     <div
       aria-hidden="true"
-      className="mt-1 hidden size-[52px] shrink-0 -rotate-6 items-center justify-center rounded-full border border-vermilion-bright/70 font-wenkai text-[15px] leading-none text-vermilion-bright select-none sm:flex"
+      className="hidden size-[58px] shrink-0 rotate-3 flex-col items-center justify-center gap-1 rounded-full border border-amber/70 bg-amber/5 font-wenkai text-[15px] leading-none text-amber shadow-[0_0_26px_-10px_rgba(245,181,68,0.6)] sm:flex"
     >
-      有据
+      <span>有据</span>
+      <span className="font-mono text-[6.5px] tracking-[0.16em] text-amber/80">VERIFIED</span>
     </div>
   );
 }

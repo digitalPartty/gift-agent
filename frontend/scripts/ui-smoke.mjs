@@ -72,6 +72,12 @@ try {
       briefBg: getComputedStyle(document.querySelector("#panel-brief > div")).backgroundColor,
       paperBg: getComputedStyle(document.body).backgroundColor,
       headingFont: getComputedStyle(document.querySelector("#panel-brief h1")).fontFamily,
+      giftNameFont: getComputedStyle(document.querySelector("#panel-brief article h3")).fontFamily,
+      techLayers: {
+        grid: document.querySelectorAll(".tech-grid").length,
+        glow: document.querySelectorAll(".panel-glow").length,
+        beam: document.querySelectorAll(".scan-beam").length,
+      },
     };
   });
 
@@ -94,12 +100,18 @@ try {
   );
   check("brief heading", initial.h1 === "给小周的生日礼物", initial.h1);
   check("three recommendation cards", initial.cards.length === 3, JSON.stringify(initial.cards));
-  check("brief uses ink background", initial.briefBg === "rgb(19, 32, 28)", initial.briefBg);
-  check("paper background", initial.paperBg === "rgb(243, 245, 241)", initial.paperBg);
+  check("brief uses void background", initial.briefBg === "rgb(5, 12, 10)", initial.briefBg);
+  check("page uses void background", initial.paperBg === "rgb(5, 12, 10)", initial.paperBg);
   check(
-    "heading uses LXGW WenKai",
-    initial.headingFont.includes("LXGW WenKai"),
-    initial.headingFont,
+    "heading uses Noto Sans SC, gift name keeps LXGW WenKai",
+    initial.headingFont.includes("Noto Sans SC Variable") &&
+      initial.giftNameFont.includes("LXGW WenKai"),
+    JSON.stringify([initial.headingFont, initial.giftNameFont]),
+  );
+  check(
+    "tech surface layers present",
+    initial.techLayers.grid > 0 && initial.techLayers.glow > 0 && initial.techLayers.beam > 0,
+    JSON.stringify(initial.techLayers),
   );
 
   // Auto reveal of the first evidence line.
@@ -113,7 +125,7 @@ try {
     activePhrase: document.querySelector(".evidence-phrase.is-active")?.textContent?.trim() ?? null,
     activeSource:
       document
-        .querySelector('[data-evidence-source][class*="border-apricot"]')
+        .querySelector('[data-evidence-source][class*="border-amber"]')
         ?.getAttribute("data-evidence-source") ?? null,
   }));
   check("auto evidence line appears", autoEvidence, JSON.stringify(autoState));
@@ -137,7 +149,7 @@ try {
       paths: document.querySelectorAll(".evidence-path").length,
       activePhrase:
         document.querySelector(".evidence-phrase.is-active")?.textContent?.trim() ?? null,
-      sourceHighlighted: source?.className.includes("border-apricot") ?? false,
+      sourceHighlighted: source?.className.includes("border-amber") ?? false,
       captionHidden: caption?.getAttribute("aria-hidden"),
       captionOpacity: caption ? getComputedStyle(caption).opacity : null,
       expanded: document

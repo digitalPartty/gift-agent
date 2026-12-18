@@ -29,11 +29,11 @@ export function GiftWorkbench() {
   };
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-paper text-ink">
+    <div className="flex h-dvh flex-col overflow-hidden bg-void text-fg">
       <TopBar onNewChat={handleReset} />
 
       <div
-        className="flex shrink-0 border-b border-ink/10 bg-paper lg:hidden"
+        className="flex shrink-0 border-b border-fg/10 bg-panel lg:hidden"
         role="tablist"
         aria-label="视图切换"
       >
@@ -45,8 +45,10 @@ export function GiftWorkbench() {
           aria-controls="panel-chat"
           onClick={() => setMobileTab("chat")}
           className={cn(
-            "flex min-h-11 flex-1 items-center justify-center border-b-2 px-4 font-mono text-[11px] tracking-[0.14em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink",
-            mobileTab === "chat" ? "border-ink text-ink" : "border-transparent text-ink/65",
+            "flex min-h-11 flex-1 items-center justify-center border-b-2 px-4 font-mono text-[11px] tracking-[0.14em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+            mobileTab === "chat"
+              ? "border-accent bg-accent/5 text-accent"
+              : "border-transparent text-fg/55",
           )}
         >
           对话
@@ -59,8 +61,10 @@ export function GiftWorkbench() {
           aria-controls="panel-brief"
           onClick={() => setMobileTab("brief")}
           className={cn(
-            "flex min-h-11 flex-1 items-center justify-center border-b-2 px-4 font-mono text-[11px] tracking-[0.14em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink",
-            mobileTab === "brief" ? "border-ink text-ink" : "border-transparent text-ink/65",
+            "flex min-h-11 flex-1 items-center justify-center border-b-2 px-4 font-mono text-[11px] tracking-[0.14em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+            mobileTab === "brief"
+              ? "border-accent bg-accent/5 text-accent"
+              : "border-transparent text-fg/55",
           )}
         >
           提案
@@ -76,7 +80,7 @@ export function GiftWorkbench() {
           role="tabpanel"
           aria-labelledby="tab-chat"
           className={cn(
-            "min-h-0 min-w-0 flex-1 flex-col border-ink/10 lg:flex lg:w-[40%] lg:max-w-[480px] lg:flex-none lg:border-r",
+            "min-h-0 min-w-0 flex-1 flex-col border-fg/10 lg:flex lg:w-[40%] lg:max-w-[480px] lg:flex-none lg:border-r",
             mobileTab === "chat" ? "flex" : "hidden",
           )}
         >
