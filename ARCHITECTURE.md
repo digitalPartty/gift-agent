@@ -67,6 +67,7 @@ flowchart LR
 | 后端 | Python 3.12 + FastAPI + Pydantic v2 | API、SSE、业务逻辑、图执行入口 |
 | 编排 | LangGraph | 状态机、条件路由、checkpoint、重试回退 |
 | 数据库 | PostgreSQL 16 + pgvector | 业务数据、向量检索、checkpoint、store |
+| 数据访问 | SQLAlchemy 2.0 async + psycopg 3 + Alembic | 业务表 ORM、连接池、schema 迁移 |
 | 模型 | OpenAI 兼容 API | 画像抽取、追问、排序、理由、评审 |
 | 可观测 | LangSmith（或 Langfuse） | trace、token 成本、评测 |
 
@@ -78,6 +79,7 @@ flowchart LR
 | 短期记忆 | AsyncPostgresSaver（langgraph-checkpoint-postgres） | 与业务同库，按 thread_id 恢复 | MemorySaver（不持久）；Redis（多一个组件） |
 | 长期记忆 | LangGraph Store 的 Postgres 实现 | 按 namespace 存收礼人档案，跨会话 | 自建 profile 表（也可作为业务视图共存） |
 | 检索 | 先 SQL 标签过滤 + LLM 重排，二期加 pgvector | 几百条数据时确定性过滤更稳、更可解释 | 一开始就上向量混合检索（收益低、复杂度高） |
+| 业务数据访问 | SQLAlchemy 2.0 async + psycopg 3 + Alembic | LangGraph 的 Postgres checkpointer/store 本就依赖 psycopg，业务 ORM 共用同一驱动；Alembic 管理迁移 | asyncpg（性能略好但多一套驱动）；手写 SQL（迁移与类型成本高） |
 | 模型接入 | 小模型 + 强模型分级 | 抽取/追问用便宜模型，排序/理由/评审用强模型 | 全部用同一强模型（成本高） |
 | 可观测 | LangSmith 起步 | 与 LangGraph 集成最省事 | Langfuse（可自托管，后期可选） |
 
@@ -416,6 +418,7 @@ gift-agent/
 │   │   │   ├── session.py
 │   │   │   ├── models.py
 │   │   │   └── migrations/
+│   │   ├── repositories/     # SQLAlchemy 查询（service 层调用）
 │   │   ├── retrieval/
 │   │   ├── services/
 │   │   │   ├── llm.py
