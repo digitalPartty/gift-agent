@@ -11,13 +11,16 @@ import { cn } from "@/lib/utils";
 type MobileTab = "chat" | "brief";
 
 export function GiftWorkbench() {
-  const { session, sendMessage, reset } = useGiftSession();
+  const { session, sendMessage, generateRecommendations, cancelGeneration, reset } =
+    useGiftSession();
   const [mobileTab, setMobileTab] = useState<MobileTab>("chat");
   const [sessionKey, setSessionKey] = useState(0);
   const previousStage = useRef(session.brief.stage);
 
   useEffect(() => {
-    if (previousStage.current !== "done" && session.brief.stage === "done") {
+    const wasActive =
+      previousStage.current === "interview" || previousStage.current === "generating";
+    if (wasActive && (session.brief.stage === "ready" || session.brief.stage === "done")) {
       setMobileTab("brief");
     }
     previousStage.current = session.brief.stage;
@@ -100,7 +103,13 @@ export function GiftWorkbench() {
               mobileTab === "brief" ? "flex" : "hidden",
             )}
           >
-            <BriefPanel key={sessionKey} brief={session.brief} />
+            <BriefPanel
+              key={sessionKey}
+              brief={session.brief}
+              onGenerate={generateRecommendations}
+              generationProgress={session.generationProgress}
+              onCancelGeneration={cancelGeneration}
+            />
           </section>
         </main>
       </div>

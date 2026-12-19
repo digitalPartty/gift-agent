@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { ArrowRight, MessageCircle, Sparkles } from "lucide-react";
+import { ArrowRight, LoaderCircle, MessageCircle, Sparkles, TriangleAlert } from "lucide-react";
 import { ChatMessageItem } from "@/components/chat-message";
 import { Composer } from "@/components/composer";
 import type { GiftSessionState } from "@/hooks/use-gift-session";
@@ -15,6 +15,8 @@ interface ChatPanelProps {
 export function ChatPanel({ session, onSend }: ChatPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const userTurns = session.messages.filter((message) => message.role === "user").length;
+  const isBusy = session.isTyping || session.isLoading || session.brief.stage === "generating";
+  const hasStreamingMessage = session.messages.some((message) => message.id.startsWith("stream-"));
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -31,7 +33,7 @@ export function ChatPanel({ session, onSend }: ChatPanelProps) {
         </div>
         <span className="flex items-center gap-1.5 text-[11px] font-medium text-fg3">
           <span className="size-1.5 rounded-full bg-green" aria-hidden="true" />
-          演示中
+          已连接
         </span>
       </div>
 
@@ -43,15 +45,39 @@ export function ChatPanel({ session, onSend }: ChatPanelProps) {
           {session.messages.map((message) => (
             <ChatMessageItem key={message.id} message={message} />
           ))}
-          {session.isTyping && <TypingIndicator />}
+          {session.isLoading && (
+            <li className="flex items-center gap-2 text-[13px] font-medium text-fg3" role="status">
+              <LoaderCircle
+                className="size-4 animate-spin text-accent motion-reduce:animate-none"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
+              正在恢复上次对话…
+            </li>
+          )}
+          {session.isTyping && !hasStreamingMessage && <TypingIndicator />}
         </ol>
+
+        {session.error && (
+          <div
+            role="alert"
+            className="glass-card mx-auto mt-4 flex w-full max-w-[560px] gap-2.5 rounded-[18px] px-3.5 py-3 text-[13px] leading-relaxed text-warn"
+          >
+            <TriangleAlert
+              className="mt-0.5 size-4 shrink-0"
+              strokeWidth={1.9}
+              aria-hidden="true"
+            />
+            <p>{session.error}</p>
+          </div>
+        )}
 
         {session.brief.stage === "empty" && (
           <div className="mx-auto mt-6 w-full max-w-[560px]">
             <button
               type="button"
               onClick={() => onSend(DEMO_PROMPT)}
-              disabled={session.isTyping}
+              disabled={isBusy}
               className="pressable glass-card group w-full rounded-[22px] px-4 py-3.5 text-left hover:border-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
             >
               <span className="flex items-center gap-2 text-[12px] font-semibold text-accent">
@@ -68,7 +94,7 @@ export function ChatPanel({ session, onSend }: ChatPanelProps) {
         )}
       </div>
 
-      <Composer suggestions={session.suggestions} disabled={session.isTyping} onSend={onSend} />
+      <Composer suggestions={session.suggestions} disabled={isBusy} onSend={onSend} />
     </div>
   );
 }

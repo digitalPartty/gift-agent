@@ -35,8 +35,10 @@
 | `--accent` | `#0066cc` | `#4da3ff` | 文字、链接、匹配环、证据线 |
 | `--accent-fill` | `#0071e3` | `#0a84ff` | 填充按钮、发送按钮 |
 | `--accent-soft` | `rgb(0 102 204 / 0.12)` | `rgb(77 163 255 / 0.16)` | 选中 / 强调底色 |
-| `--warn` | `#9a3d00` | `#ff9f0a` | 避雷 / 警告文字与图标 |
-| `--warn-soft` | `rgb(255 149 0 / 0.16)` | `rgb(255 159 10 / 0.16)` | 避雷提示底色 |
+| `--warn` | `#9a3d00` | `#ff9f0a` | 警告文字与图标（缺项、表单错误） |
+| `--warn-soft` | `rgb(255 149 0 / 0.16)` | `rgb(255 159 10 / 0.16)` | 警告底色（缺项胶囊、表单错误） |
+| `--caution` | `#7d4055` | `#f2a6b6` | 避雷提示文字与图标（柔和的莓紫色，避免与警告橙抢眼） |
+| `--caution-soft` | `rgb(190 100 125 / 0.14)` | `rgb(242 140 160 / 0.16)` | 避雷胶囊底色 |
 | `--green` | `#1b7a35` | `#30d158` | 「有据」徽章、在线点 |
 | `--green-soft` | `rgb(52 199 89 / 0.16)` | `rgb(48 209 88 / 0.16)` | 「有据」徽章底色 |
 | `--bubble-user` | `#0066cc` | `#0a6ad6` | 用户气泡（白字，对比度 ≥ 5:1） |
@@ -70,7 +72,7 @@
 | 主玻璃面板 | `28px` |
 | 推荐卡 | `24px` |
 | 画像字段卡 / 示例问题 / 生成骨架 | `18–22px` |
-| 避雷提示块 | `16px` |
+| 避雷提示 | 胶囊标签（`warn-soft` 底 + `warn` 字），说明为 `fg2` 正文；上方细分隔线 `ring-track` |
 | 对话气泡 | `20px`，靠头像一侧顶角 `6px` |
 | 胶囊 / 圆形控件 | `9999px` |
 | 图标瓦片 | `10–12px` |
@@ -117,7 +119,7 @@
 | 画像字段 | `.glass-card` 圆角 `18px`；彩色图标瓦片 + 标签 11px `fg3` + 值 15px 600 + 原话 12px `fg2`；依据激活时加 `.source-active`（accent 描边 + 柔光） |
 | 推荐卡 | `.glass-card` 圆角 `24px`；分类 11px `fg3`；礼物名 19–21px 600；价格 14px 600；右上角 `MatchRing`；依据激活时加 `.card-active` |
 | `MatchRing` | 52px SVG 环：轨道 `--ring-track`、进度 `--accent`、`stroke-width 4`、圆头；中间分数 12.5px 600；下方「匹配」10px；`role="img"` + `aria-label="匹配度 4.6 / 5"` |
-| 避雷提示 | `bg-warn-soft` 圆角 `16px`，`ShieldAlert` 图标 + `text-warn`；文案中「避雷」加粗，说明单独 `span` 以便测试 |
+| 避雷提示 | 卡内细分隔线（`ring-track`）下的一行：`caution-soft` 胶囊 + `ShieldAlert` 图标 + 11px 600 `text-caution`「避雷」，说明用 13px `text-fg2` 正文；不铺满整块底色，与标签胶囊同一形状语言 |
 | 标签 | `accent-soft` 胶囊，`#tag`，11px 500 `text-accent` |
 | 依据线 | 见 §2.8 |
 | 空态 | `.ai-orb` 光球（`z-0`，文字 `z-10`）；`glass-pill` 眉题「等待你的第一条线索」；40–52px 大标题；三张带图标的槽位卡（给谁 / 什么日子 / 预算多少）；末尾箭头提示 |
@@ -127,7 +129,7 @@
 
 - 每条画像线索保留「原话」，推荐理由里被礼物库字段支撑的短语用 `.evidence-phrase` 显示：accent 55% 下划线、`underline-offset 4px`。
 - 悬停 / 键盘聚焦：显示 accent 柔底 + 实线下划线；点击可钉住，`Esc` 取消。
-- 激活时从短语画一条 SVG 曲线到对应的「已知」字段卡（`.evidence-path`，`--accent`，2px，320ms 绘制）；若字段卡被滚出视口，则连到卡片内的「依据」原话（`data-evidence-caption`），并在激活态显示原话。
+- 激活时从短语画一条 SVG 曲线到对应的「已知」字段卡（`.evidence-path`，`--accent`，2px，320ms 绘制）；若字段卡被滚出视口，则连到卡片内的「来自你的线索」行（`data-evidence-caption`），该行显示字段 `label · value`（如「兴趣 · 摄影」），不再重复原话。
 - 推荐首次出现时自动展示第一条依据线一次：延迟 420ms，2600ms 后收起；`prefers-reduced-motion` 下不自动展示。
 - 无障碍：按钮带 `aria-expanded` / `aria-controls`，说明行 `aria-hidden` 随状态切换。
 

@@ -2,7 +2,7 @@
 
 > 项目代号：gift-agent（暂定名）
 > 版本：v0.1（规划阶段）
-> 最后更新：2026-12-18
+> 最后更新：2026-12-19
 
 ## 1. 项目定位
 
@@ -103,7 +103,8 @@ from langgraph.graph.message import add_messages
 class GiftProfile(TypedDict, total=False):
     recipient_name: str | None
     relation: Literal["partner", "friend", "parent", "colleague", "other"] | None
-    occasion: str | None
+    occasion: str | None              # 规范码（birthday / coming_of_age / condolence …）
+    occasion_text: str | None          # 用户说的场合原文，枚举外的说法（谢师宴等）也保留
     budget_min: int | None
     budget_max: int | None
     interests: list[str]
@@ -111,6 +112,7 @@ class GiftProfile(TypedDict, total=False):
     already_has: list[str]
     taboos: list[str]
     gift_style: list[str]  # practical / experience / keepsake / creative
+    gift_goal: str | None  # 这次送礼想达到的目的（自由文本）
 
 class AgentState(TypedDict):
     messages: Annotated[list, add_messages]  # 对话历史
@@ -269,6 +271,9 @@ LangGraph 自动创建的表：`checkpoints`、`checkpoint_writes`、`checkpoint
 
 ### 4.2 记忆分层
 
+> 当前 M0 落地的最小数据模型（`backend/app/db/models.py`，迁移 `backend/migrations/versions/0001_initial.py`）：`gifts.price` 用单个整数（暂不做价格区间）；新增 `gifts.keywords` 匹配关键词；`messages` 存聊天消息；`conversations` 另存 stage / profile_fields / missing / suggestions / follow_up_count；`recommendations` 存 gift_name / category / price / match_score / evidence / tags 快照（商品改价不影响历史卡片）。暂未建 users / gift_history / embedding，v1 尚无账号与登录。
+
+
 | 层 | 载体 | 生命周期 | 内容 |
 |---|---|---|---|
 | 会话内 | LangGraph checkpointer | 单 thread | messages、profile、候选、critique |
@@ -280,15 +285,47 @@ Namespace 建议：`("recipient_profile", user_id, recipient_id)`、`("gift_hist
 
 ## 5. API 设计
 
+> 当前实现（v0.2，2026-12-19）：以下接口已落地在 `backend/app/api/`（收礼人档案在管理端）。`POST /messages` 只做 SSE 对话：抽取画像 → 缺项追问 → 条件（关系、场合、预算、送礼目的）齐了停在 `ready`，**不自动出推荐**；用户点「生成礼物推荐」后调用 `POST /api/conversations/{id}/recommendations`，联网搜索 → LLM 产出 `coach`（六段送礼教练策略）+ 3–5 条带 `source.url` 的礼物方向，SSE 顺序为 `stage` → `recommendation`* → `done`。旧的 gifts 数据库礼物库保留在管理页但不再参与推荐。LangGraph 与 critic 尚未接入。后台管理接口见 §5.1。
+
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | /api/conversations | 新建会话，返回 conversation id 与 thread_id |
 | POST | /api/conversations/{id}/messages | 发送消息，SSE 流式返回 |
 | GET | /api/conversations/{id} | 会话详情 + 历史消息 |
 | GET | /api/conversations | 会话列表 |
-| GET/POST/PATCH | /api/recipients | 收礼人档案 CRUD |
+| GET/POST/PATCH | /api/admin/recipients | 收礼人档案 CRUD（管理端，见 §5.1） |
 | GET | /api/gifts | 礼物库查询（管理 / 调试） |
 | GET | /health | 健康检查 |
+| POST | /api/conversations/{id}/recommendations | 用户确认后：联网搜索 + 送礼教练策略 + 带来源的礼物推荐（SSE） |
+
+### 5.1 管理端 API
+
+管理端接口统一前缀 `/api/admin`，需要 `X-Admin-Token: <ADMIN_API_KEY>`（或 `Authorization: Bearer <key>`）。未配置密钥时返回 503，密钥错误返回 401。管理页面在 `/admin`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | /api/admin/stats | 概览：礼物 / 会话 / 消息 / 推荐 / 收礼人计数、Top5 推荐榜、最近会话 |
+| GET/POST | /api/admin/gifts | 礼物库列表（q / category / is_active / 分页）、新增礼物 |
+| GET/PATCH/DELETE | /api/admin/gifts/{id} | 详情 / 部分更新 / 删除（被推荐引用过的礼物改为下架，返回 204） |
+| GET | /api/admin/conversations | 会话列表（q / stage / 分页） |
+| GET/DELETE | /api/admin/conversations/{id} | 会话详情（画像 + 消息 + 推荐）/ 删除 |
+| GET/POST/PATCH | /api/admin/recipients | 收礼人档案列表 / 新建 / 更新 |
+
+### 5.2 预组装提示词、送礼教练与联网搜索（当前实现）
+
+- `app/services/prompts/__init__.py` 是唯一提示词模板来源，版本化常量：`EXTRACT_SYSTEM`（extract-v2）、`INTERVIEW_SYSTEM`（interview-v1）、`WEB_COACH_SYSTEM`（coach-web-v2）。运行时把 `<existing_profile>/<known_fields>/<user_message>` 或 `<profile>/<fields>/<web_results>` 填进去，不在节点函数里拼大段字符串。
+- 画像字段与抽取（当前实现）：场合是 `occasion` 规范码 + `occasion_text` 用户原文的双字段（枚举外的「谢师宴」等也保留，`missing_labels` 任一个有值即算齐）；`gift_goal` 是自由文本。`extract_profile` 规则抽取与 `extract_profile_with_llm` 叠加；LLM 返回未知枚举只忽略该值（场合原文转存 `occasion_text`），不再整包丢弃。`reconcile_profile` 在 LLM 合并、发消息、生成推荐、读取会话时从 `profile_fields` 的线索回填缺失的 profile 字段（relation / occasion / budget / name / gift_goal）；读到时如果缺项其实已齐，旧会话会被视作 `ready`。
+- 普通对话 `POST /api/conversations/{id}/messages`：LLM / 规则抽取画像 → 缺 `给谁/什么日子/预算/送礼目的` 就追问 → 齐了就返回 `stage: "ready"` 和「生成礼物推荐」按钮，**绝不自动生成推荐**。
+- 用户确认后 `POST /api/conversations/{id}/recommendations`：`build_search_queries` 按关系/场合/预算/目的组 2–3 个搜索词 → `app/integrations/web_search.py` 的 Firecrawl v2 免密搜索（失败抛 `WebSearchError`，SSE 返回 error）→ `web_coach.generate_web_coach` 让模型只引用 `<web_results>` 的 `source_url` → `validate_web_coach` 校验 3–5 条、来源必须在搜索结果里、`evidence.quote` 原样在 reason 中、前 3 条至少 2 个品类、每品类≤2 → 写 `recommendations`（`source_title/source_url/source_snippet`）和 `conversations.coach`。
+- `coach` 六段：`relationship_read`（关系判断）、`what_you_gain`（送礼后可能带来什么）、`how_to_give`（怎么送更得体）、`script`（话术）、`if_not_met`（没达到预期怎么处理关系）、`boundaries`（分寸/合规）。提示词要求不承诺回报、不教行贿或施压。
+- `WebSearch` 相关配置：`FIRECRAWL_API_KEY` 可选（留空走免密额度）、`WEB_SEARCH_TIMEOUT_SECONDS`；不需要第三方搜索 key。
+### 5.3 模型配置管理（当前实现）
+
+- 表 `llm_providers`：`provider_id`（唯一，创建后不可改）、`display_name`、`base_url`、`api_protocol`（目前仅 `openai-completions`）、`api_key`（只写，不随接口返回）、`models` JSONB、`default_model`、`extract_model`、`is_active`。
+- 管理 API 均在 `/api/admin/llm` 下，走管理员鉴权：`GET /status`；`GET /providers`；`POST /providers`；`PATCH/DELETE /providers/{id}`；`POST /providers/{id}/activate`（同一时间只有一个 active）；`POST /probe`（用表单里的地址和密钥或已存 key，请求 `GET {base_url}/models`）。
+- provider 出参只带 `api_key_set` 与 `api_key_masked`，不返回明文密钥。保存后的密钥只能在编辑时用「更换 API 密钥」整串替换。
+- 运行时：`resolve_llm_runtime` 优先取 `is_active` 的 provider；没有则读 `.env` 后备；都没有则走规则版。字段变更下一次请求生效，不需要重启。
+- 添加表单参考 DSH 的「设置 → 模型 → 添加模型提供商 → 自定义模型 API」模式：Provider ID、显示名称、基础 URL、API 协议、API 密钥、模型；支持获取可用模型、切换当前使用、编辑、删除。
 
 SSE 事件类型：
 
@@ -316,6 +353,8 @@ SSE 事件类型：
 流式实现：`graph.astream(..., stream_mode=["updates", "messages"])` → FastAPI `StreamingResponse(media_type="text/event-stream")`。
 
 ## 6. 检索与推荐
+
+> 下列 SQL 过滤 + 规则打分是旧版设计（gifts 表仍在管理页保留），v0.2 的生成流程已改为 §5.2 的联网搜索 + 送礼教练。
 
 ### 6.1 检索流程
 

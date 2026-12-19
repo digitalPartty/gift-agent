@@ -1,6 +1,6 @@
 # Gift Agent 开发计划
 
-> 更新：2026-12-18 · 对应 [ARCHITECTURE.md](../ARCHITECTURE.md) v0.1
+> 更新：2026-12-19 · 对应 [ARCHITECTURE.md](../ARCHITECTURE.md) v0.1
 
 ## 1. 目标
 
@@ -18,7 +18,7 @@ v1 做一个能完整演示的对话式送礼推荐智能体：一次对话从�
 | 3 · M2 上线 | 公网可用 + CI/CD | 容器化、VPS compose、nginx HTTPS、GitHub Actions 部署、LangSmith、成本面板 | push main 自动部署；公网可访问；trace 可展示 |
 | 4 · M3 扩展 | 更聪明、更广 | 扩展场景、反馈闭环、pgvector 混合检索 | 按新场景评测通过 |
 
-## 3. 当前状态（2026-12-18）
+## 3. 当前状态（2026-12-19）
 
 已完成：
 
@@ -26,9 +26,18 @@ v1 做一个能完整演示的对话式送礼推荐智能体：一次对话从�
 - [x] ora-vpn 上的 `gift-agent-db`：PostgreSQL 16.16 + vector 1.0.0，仅监听 `127.0.0.1:5432`，独立 volume `gift_agent_pgdata`
 - [x] 本机 SSH 隧道（`scripts/db-tunnel.ps1`，本地 15432）与 DBX 连接，Python 读写验证通过
 - [x] [README](../README.md)、[ARCHITECTURE](../ARCHITECTURE.md)、[代码规范](./CODING_STANDARDS.md)、本计划
-- [x] 前端演示（`frontend/`）：Next.js 16 + Tailwind 4，对话 + 礼物提案双栏、「依据线」交互、新对话脚本流程、移动端切换（mock 数据）
+- [x] 前端演示（`frontend/`）：Next.js 16 + Tailwind 4，对话 + 礼物提案双栏、「依据线」交互、新对话脚本流程、移动端切换
+- [x] 后端 M0：FastAPI + SQLAlchemy async + Alembic（`0001_initial`），51 条礼物种子（`data/gifts.seed.json`）；规则版画像抽取 → 追问 → 检索 → 打分推荐作为回退
+- [x] LLM 接入：OpenAI 兼容 `/chat/completions`（`app/integrations/llm.py`）+ 版本化预组装提示词（`app/services/prompts/__init__.py`）+ 候选清单校验；测试覆盖候选内选择路径
+- [x] 模型配置进后台：`/admin` → 模型 页（参考 DSH 添加模型提供商模式：第三方预设 / 自定义模型 API、获取可用模型、密钥脱敏、编辑、切换当前使用、删除）→ `llm_providers` 表 + `/api/admin/llm/*` API；运行时优先读数据库，`.env` 仅作后备
+- [x] v0.2 产品改为「送礼与人情世故教练」：对话先 SSE 流式回复 → 条件齐返回 ready，等用户点「生成礼物推荐」→ `POST /api/conversations/{id}/recommendations` 联网搜索（Firecrawl）→ `coach` 六段关系策略 + 有来源的礼物方向（`web_coach.py` / `web_search.py`）
+- [x] 画像抽取健壮性：场合 `occasion` 规范码 + `occasion_text` 原文（含 `coming_of_age` 成人礼）、`gift_goal` 自由文本；`reconcile_profile` 从 `profile_fields` 回填缺失画像并让旧会话读时自愈；未知枚举不再整包丢弃
+- [x] 数据迁移 0003：`recommendations.source_*`、`conversations.coach`、解除 gift_id 外键（旧 gifts 礼物库不再参与推荐）
+- [x] 公开 API：会话创建 / 列表 / 详情、SSE 发消息（stage / token / recommendation / done / error）、礼物查询；管理端含收礼人 CRUD
+- [x] 管理后台：`/api/admin/*`（统计、礼物 CRUD、会话查看 / 删除、收礼人）与 `/admin` 页面（密钥登录、概览、礼物库、会话记录）
+- [x] 前端接真实 SSE：`use-gift-session.ts` 换掉 mock 脚本，刷新恢复最近会话；`pnpm verify:ui` 端到端通过
 
-下一步：M0 后端骨架。
+下一步：用 LangGraph 编排现有 LLM 节点，补 critic 与 30 条评测集。
 
 ## 4. M0 任务清单（最小闭环）
 
@@ -57,9 +66,9 @@ v1 做一个能完整演示的对话式送礼推荐智能体：一次对话从�
 
 ### 4.4 API
 
-- [ ] POST `/api/conversations`、GET `/api/conversations`、GET `/api/conversations/{id}`
-- [ ] POST `/api/conversations/{id}/messages`（SSE：token / stage / recommendation / done / error）
-- [ ] GET/POST/PATCH `/api/recipients`、GET `/api/gifts`、GET `/health`
+- [x] POST `/api/conversations`、GET `/api/conversations`、GET `/api/conversations/{id}`
+- [x] POST `/api/conversations/{id}/messages`（SSE：token / stage / recommendation / done / error）
+- [x] GET `/api/gifts`、GET `/health`；收礼人 CRUD 在 `/api/admin/recipients`（需管理密钥）
 
 ### 4.5 前端
 

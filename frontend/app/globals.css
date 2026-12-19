@@ -19,6 +19,8 @@
   --accent-soft: rgb(0 102 204 / 0.12);
   --warn: #9a3d00;
   --warn-soft: rgb(255 149 0 / 0.16);
+  --caution: #7d4055;
+  --caution-soft: rgb(190 100 125 / 0.14);
   --green: #1b7a35;
   --green-soft: rgb(52 199 89 / 0.16);
 
@@ -53,6 +55,8 @@
   --accent-soft: rgb(77 163 255 / 0.16);
   --warn: #ff9f0a;
   --warn-soft: rgb(255 159 10 / 0.16);
+  --caution: #f2a6b6;
+  --caution-soft: rgb(242 140 160 / 0.16);
   --green: #30d158;
   --green-soft: rgb(48 209 88 / 0.16);
 
@@ -79,6 +83,7 @@
   --color-accent: var(--accent);
   --color-accent-fill: var(--accent-fill);
   --color-warn: var(--warn);
+  --color-caution: var(--caution);
   --color-green: var(--green);
   --font-sans: var(--font-app);
 }

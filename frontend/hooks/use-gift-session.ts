@@ -1,61 +1,81 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChatMessage, GiftBrief, ProfileField } from "@/types/api";
-import { MOCK_STEPS } from "@/lib/mock-chat";
 import {
-  DEMO_BRIEF,
-  DEMO_MESSAGES,
-  DEMO_RECOMMENDATIONS,
-  EMPTY_BRIEF,
-  EMPTY_GREETING,
-} from "@/lib/mock-data";
+  createConversation,
+  describeError,
+  generateConversationRecommendations,
+  getConversation,
+  listConversations,
+  readSseStream,
+  sendConversationMessage,
+} from "@/lib/api";
+import { EMPTY_BRIEF, EMPTY_GREETING } from "@/lib/mock-data";
+import type {
+  ChatMessage,
+  DoneEvent,
+  ErrorEvent,
+  GiftBrief,
+  ProgressEvent,
+  Recommendation,
+  StageEvent,
+  TokenEvent,
+} from "@/types/api";
 
 export interface GiftSessionState {
   messages: ChatMessage[];
   brief: GiftBrief;
   suggestions: string[];
   isTyping: boolean;
+  isLoading: boolean;
+  error: string | null;
   turn: number;
+  generationProgress: ProgressEvent[];
 }
 
-const DEMO_SESSION: GiftSessionState = {
-  messages: DEMO_MESSAGES,
-  brief: DEMO_BRIEF,
-  suggestions: [],
-  isTyping: false,
-  turn: -1,
-};
-
-const NEW_SESSION: GiftSessionState = {
+const EMPTY_SESSION: GiftSessionState = {
   messages: [EMPTY_GREETING],
   brief: EMPTY_BRIEF,
   suggestions: [],
   isTyping: false,
+  isLoading: false,
+  error: null,
   turn: 0,
+  generationProgress: [],
 };
 
-const BRIEF_HEADER = {
-  title: "给小周的生日礼物",
-  recipient: "小周",
-  meta: ["生日", "预算 ¥500 以内"],
-};
+function stateFromDetail(detail: Awaited<ReturnType<typeof getConversation>>): GiftSessionState {
+  return {
+    messages: detail.messages,
+    brief: detail.brief,
+    suggestions: detail.suggestions,
+    isTyping: false,
+    isLoading: false,
+    error: null,
+    turn: detail.messages.filter((message) => message.role === "user").length,
+    generationProgress: [],
+  };
+}
 
-function mergeFields(existing: ProfileField[], incoming: ProfileField[]): ProfileField[] {
-  const byId = new Map(existing.map((field) => [field.id, field]));
-  for (const field of incoming) byId.set(field.id, field);
-  return [...byId.values()];
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
 }
 
 /**
- * Frontend-only demo session. It mirrors the shape of the planned SSE API so
- * `sendMessage` can later be swapped for a real stream without touching the UI.
+ * Real conversation session backed by the FastAPI SSE API. The first message
+ * creates a conversation lazily; a refresh restores the most recent one.
  */
 export function useGiftSession() {
-  const [session, setSession] = useState<GiftSessionState>(DEMO_SESSION);
+  const [session, setSession] = useState<GiftSessionState>({
+    ...EMPTY_SESSION,
+    isLoading: true,
+  });
   const sessionRef = useRef(session);
-  const timeoutsRef = useRef<number[]>([]);
+  const conversationIdRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const generationRef = useRef(0);
   const idRef = useRef(0);
+  const generateRecommendationsRef = useRef<() => void>(() => {});
 
   const commit = useCallback((updater: (prev: GiftSessionState) => GiftSessionState) => {
     const next = updater(sessionRef.current);
@@ -63,118 +83,299 @@ export function useGiftSession() {
     setSession(next);
   }, []);
 
-  const clearTimers = useCallback(() => {
-    for (const id of timeoutsRef.current) window.clearTimeout(id);
-    timeoutsRef.current = [];
-  }, []);
+  useEffect(() => {
+    const generation = generationRef.current;
+    let cancelled = false;
 
-  const schedule = useCallback((fn: () => void, ms: number) => {
-    const id = window.setTimeout(() => {
-      timeoutsRef.current = timeoutsRef.current.filter((timer) => timer !== id);
-      fn();
-    }, ms);
-    timeoutsRef.current.push(id);
-  }, []);
+    void (async () => {
+      try {
+        const latest = await listConversations(1, 0);
+        const first = latest.items[0];
+        if (!first) {
+          if (!cancelled && generation === generationRef.current) {
+            commit((prev) => ({ ...prev, isLoading: false }));
+          }
+          return;
+        }
+        const detail = await getConversation(first.id);
+        if (cancelled || generation !== generationRef.current) return;
+        conversationIdRef.current = detail.id;
+        commit(() => stateFromDetail(detail));
+      } catch (error) {
+        if (cancelled || generation !== generationRef.current) return;
+        commit((prev) => ({
+          ...prev,
+          isLoading: false,
+          error: `无法恢复上次对话：${describeError(error)}。请确认后端服务已启动。`,
+        }));
+      }
+    })();
 
-  useEffect(() => clearTimers, [clearTimers]);
+    return () => {
+      cancelled = true;
+    };
+  }, [commit]);
 
-  const nextMessageId = useCallback(() => {
-    idRef.current += 1;
-    return `msg-${idRef.current}`;
-  }, []);
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
 
   const sendMessage = useCallback(
     (raw: string) => {
       const text = raw.trim();
-      if (!text || sessionRef.current.isTyping) return;
-
       const current = sessionRef.current;
-      const userMessage: ChatMessage = { id: nextMessageId(), role: "user", content: text };
+      if (!text || current.isTyping || current.isLoading || current.brief.stage === "generating") {
+        return;
+      }
+
+      const generation = generationRef.current;
+      idRef.current += 1;
+      const localUserMessage: ChatMessage = {
+        id: `local-user-${idRef.current}`,
+        role: "user",
+        content: text,
+      };
       commit((prev) => ({
         ...prev,
-        messages: [...prev.messages, userMessage],
+        messages: [...prev.messages, localUserMessage],
         suggestions: [],
+        error: null,
         isTyping: true,
       }));
 
-      if (current.turn < 0) {
-        schedule(() => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      void (async () => {
+        let sawDone = false;
+        let autoGenerate = false;
+        try {
+          let conversationId = conversationIdRef.current;
+          if (!conversationId) {
+            const created = await createConversation();
+            if (generation !== generationRef.current) return;
+            conversationId = created.id;
+            conversationIdRef.current = conversationId;
+          }
+
+          const response = await sendConversationMessage(conversationId, text, controller.signal);
+          for await (const sse of readSseStream(response)) {
+            if (generation !== generationRef.current) return;
+            if (sse.event === "stage") {
+              const payload = sse.data as StageEvent;
+              commit((prev) => ({
+                ...prev,
+                brief: payload.brief,
+                isTyping: true,
+              }));
+            } else if (sse.event === "token") {
+              const payload = sse.data as TokenEvent;
+              const streamId = `stream-${payload.message_id}`;
+              commit((prev) => {
+                const index = prev.messages.findIndex((message) => message.id === streamId);
+                if (index >= 0) {
+                  const messages = [...prev.messages];
+                  const existing = messages[index];
+                  if (existing) {
+                    messages[index] = { ...existing, content: existing.content + payload.delta };
+                  }
+                  return { ...prev, messages };
+                }
+                return {
+                  ...prev,
+                  messages: [
+                    ...prev.messages,
+                    { id: streamId, role: "agent", content: payload.delta },
+                  ],
+                };
+              });
+            } else if (sse.event === "recommendation") {
+              const recommendation = sse.data as Recommendation;
+              commit((prev) => {
+                if (
+                  prev.brief.recommendations.some((item) => item.gift_id === recommendation.gift_id)
+                ) {
+                  return prev;
+                }
+                return {
+                  ...prev,
+                  brief: {
+                    ...prev.brief,
+                    stage: "generating",
+                    recommendations: [...prev.brief.recommendations, recommendation],
+                  },
+                };
+              });
+            } else if (sse.event === "done") {
+              const payload = sse.data as DoneEvent;
+              sawDone = true;
+              autoGenerate = payload.auto_generate === true;
+              commit((prev) => {
+                const messages = prev.messages.filter(
+                  (message) => !message.id.startsWith("stream-"),
+                );
+                return {
+                  ...prev,
+                  messages: [...messages, payload.message],
+                  brief: payload.brief,
+                  suggestions: payload.suggestions,
+                  isTyping: false,
+                  error: null,
+                  turn: prev.turn + 1,
+                };
+              });
+            } else if (sse.event === "error") {
+              const payload = sse.data as ErrorEvent;
+              throw new Error(payload.detail || "生成回复时出了点问题");
+            }
+          }
+          if (!sawDone) {
+            throw new Error("连接提前结束，请再发送一次");
+          }
+          if (autoGenerate) {
+            generateRecommendationsRef.current();
+          }
+        } catch (error) {
+          if (isAbortError(error) || generation !== generationRef.current) return;
           commit((prev) => ({
             ...prev,
             isTyping: false,
-            messages: [
-              ...prev.messages,
-              {
-                id: nextMessageId(),
-                role: "agent",
-                content: "这是演示对话。点右上角「新对话」，可以重新聊一次完整流程。",
-              },
-            ],
+            messages: prev.messages.filter((message) => !message.id.startsWith("stream-")),
+            error: `${describeError(error)}。可以再发送一次，或点右上角「新对话」重新开始。`,
           }));
-        }, 600);
-        return;
-      }
+        } finally {
+          if (abortRef.current === controller) abortRef.current = null;
+        }
+      })();
+    },
+    [commit],
+  );
 
-      const step = MOCK_STEPS[current.turn];
-      if (!step) {
-        schedule(() => {
-          commit((prev) => ({
-            ...prev,
-            isTyping: false,
-            messages: [
-              ...prev.messages,
-              {
-                id: nextMessageId(),
-                role: "agent",
-                content: "演示对话到这里就结束了。接上后端后，我会按你的新要求重新检索。",
-              },
-            ],
-          }));
-        }, 600);
-        return;
-      }
+  const generateRecommendations = useCallback(() => {
+    const current = sessionRef.current;
+    const conversationId = conversationIdRef.current;
+    if (!conversationId || current.brief.stage !== "ready" || current.isTyping) return;
 
-      schedule(() => {
-        commit((prev) => ({
-          ...prev,
-          isTyping: false,
-          suggestions: step.suggestions,
-          turn: prev.turn + 1,
-          messages: [...prev.messages, { id: nextMessageId(), role: "agent", content: step.reply }],
-          brief: {
-            ...prev.brief,
-            ...(prev.turn === 0 ? BRIEF_HEADER : {}),
-            fields: mergeFields(prev.brief.fields, step.fields),
-            missing: step.missing,
-            stage: step.final ? "generating" : "interview",
-            progress: step.final ? step.progress : undefined,
-            recommendations: step.final ? [] : prev.brief.recommendations,
-          },
-        }));
+    const generation = generationRef.current;
+    commit((prev) => ({
+      ...prev,
+      error: null,
+      suggestions: [],
+      brief: {
+        ...prev.brief,
+        stage: "generating",
+        progress: "正在联网搜索并整理送礼策略…",
+        recommendations: [],
+        coach: null,
+      },
+      generationProgress: [],
+    }));
 
-        if (step.final) {
-          schedule(() => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    void (async () => {
+      let sawDone = false;
+      try {
+        const response = await generateConversationRecommendations(
+          conversationId,
+          controller.signal,
+        );
+        for await (const sse of readSseStream(response)) {
+          if (generation !== generationRef.current) return;
+          if (sse.event === "stage") {
+            const payload = sse.data as StageEvent;
+            commit((prev) => ({ ...prev, brief: payload.brief }));
+          } else if (sse.event === "progress") {
+            const payload = sse.data as ProgressEvent;
+            commit((prev) => ({
+              ...prev,
+              generationProgress: [...prev.generationProgress, payload],
+            }));
+          } else if (sse.event === "recommendation") {
+            const recommendation = sse.data as Recommendation;
             commit((prev) => ({
               ...prev,
               brief: {
                 ...prev.brief,
-                stage: "done",
-                progress: undefined,
-                recommendations: DEMO_RECOMMENDATIONS,
+                stage: "generating",
+                recommendations: [...prev.brief.recommendations, recommendation],
               },
             }));
-          }, 1500);
+          } else if (sse.event === "done") {
+            const payload = sse.data as DoneEvent;
+            sawDone = true;
+            commit((prev) => ({
+              ...prev,
+              messages: [...prev.messages, payload.message],
+              brief: payload.brief,
+              suggestions: payload.suggestions,
+              error: null,
+              generationProgress: [],
+            }));
+          } else if (sse.event === "error") {
+            const payload = sse.data as ErrorEvent;
+            throw new Error(payload.detail || "生成礼物推荐失败了");
+          }
         }
-      }, 800);
-    },
-    [commit, nextMessageId, schedule],
-  );
+        if (!sawDone) {
+          throw new Error("连接提前结束，请再点一次「生成礼物推荐」");
+        }
+      } catch (error) {
+        if (isAbortError(error) || generation !== generationRef.current) return;
+        commit((prev) => ({
+          ...prev,
+          brief: {
+            ...prev.brief,
+            stage: "ready",
+            progress: undefined,
+            recommendations: [],
+            coach: null,
+          },
+          generationProgress: [],
+          error: `${describeError(error)}。可以再点一次「生成礼物推荐」。`,
+        }));
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+      }
+    })();
+  }, [commit]);
+
+  useEffect(() => {
+    generateRecommendationsRef.current = generateRecommendations;
+  }, [generateRecommendations]);
+
+  const cancelGeneration = useCallback(() => {
+    if (sessionRef.current.brief.stage !== "generating") return;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    generationRef.current += 1;
+    commit((prev) => ({
+      ...prev,
+      error: null,
+      generationProgress: [],
+      brief: {
+        ...prev.brief,
+        stage: "ready",
+        progress: undefined,
+        recommendations: [],
+        coach: null,
+      },
+    }));
+  }, [commit]);
 
   const reset = useCallback(() => {
-    clearTimers();
-    idRef.current = 0;
-    commit(() => NEW_SESSION);
-  }, [clearTimers, commit]);
+    abortRef.current?.abort();
+    abortRef.current = null;
+    generationRef.current += 1;
+    conversationIdRef.current = null;
+    commit(() => ({ ...EMPTY_SESSION }));
+  }, [commit]);
 
-  return { session, sendMessage, reset };
+  return { session, sendMessage, generateRecommendations, cancelGeneration, reset };
 }

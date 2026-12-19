@@ -2,7 +2,7 @@ import { ArrowRight, CalendarDays, Sparkles, UserRound, Wallet } from "lucide-re
 
 const SLOTS = [
   { label: "给谁", hint: "关系 / 名字", icon: UserRound },
-  { label: "什么日子", hint: "生日 / 节日 / 纪念日", icon: CalendarDays },
+  { label: "什么日子", hint: "生日 / 婚礼 / 白事等", icon: CalendarDays },
   { label: "预算多少", hint: "大概区间就行", icon: Wallet },
 ];
 

@@ -1,4 +1,5 @@
-import { Gift, Plus } from "lucide-react";
+import Link from "next/link";
+import { Gift, Plus, Settings2 } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 export function TopBar({ onNewChat }: { onNewChat: () => void }) {
@@ -17,8 +18,16 @@ export function TopBar({ onNewChat }: { onNewChat: () => void }) {
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
         <span className="glass-pill hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium text-fg2 sm:inline-flex">
           <span className="size-1.5 rounded-full bg-green" aria-hidden="true" />
-          演示数据
+          实时数据
         </span>
+        <Link
+          href="/admin"
+          aria-label="管理后台"
+          title="管理后台"
+          className="pressable glass-pill inline-flex size-11 items-center justify-center rounded-full text-fg2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          <Settings2 className="size-[18px]" strokeWidth={1.8} aria-hidden="true" />
+        </Link>
         <ThemeToggle />
         <button
           type="button"

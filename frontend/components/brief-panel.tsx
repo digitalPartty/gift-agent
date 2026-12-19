@@ -1,22 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  BadgeCheck,
-  CalendarDays,
-  CircleDashed,
-  LoaderCircle,
-  ScanSearch,
-  Sparkles,
-  Wallet,
-} from "lucide-react";
-import type { GiftBrief } from "@/types/api";
+import { BadgeCheck, CalendarDays, CircleDashed, ScanSearch, Sparkles, Wallet } from "lucide-react";
+import type { GiftBrief, ProgressEvent } from "@/types/api";
+import { CoachReport } from "@/components/coach-report";
 import { EmptyBrief } from "@/components/empty-brief";
 import { EvidenceLayer, type EvidenceGeometry } from "@/components/evidence-layer";
+import { GenerationProgress } from "@/components/generation-progress";
 import { ProfileFieldList } from "@/components/profile-field-list";
 import { RecommendationCard } from "@/components/recommendation-card";
 
-export function BriefPanel({ brief }: { brief: GiftBrief }) {
+export function BriefPanel({
+  brief,
+  onGenerate,
+  generationProgress,
+  onCancelGeneration,
+}: {
+  brief: GiftBrief;
+  onGenerate: () => void;
+  generationProgress: ProgressEvent[];
+  onCancelGeneration: () => void;
+}) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [hoveredEvidence, setHoveredEvidence] = useState<string | null>(null);
@@ -238,26 +242,32 @@ export function BriefPanel({ brief }: { brief: GiftBrief }) {
                 )}
               </section>
 
-              {brief.stage === "generating" && (
+              {brief.stage === "ready" && (
                 <section className="mt-8" aria-live="polite">
-                  <div className="flex items-center gap-2 text-[13px] font-medium text-fg2">
-                    <LoaderCircle
-                      className="size-4 animate-spin text-accent motion-reduce:animate-none"
-                      strokeWidth={2}
-                      aria-hidden="true"
-                    />
-                    {brief.progress ?? "正在筛选…"}
-                  </div>
-                  <div className="mt-4 space-y-3" aria-hidden="true">
-                    {[0, 1, 2].map((index) => (
-                      <div
-                        key={index}
-                        className="glass-card h-[120px] animate-pulse rounded-[22px] motion-reduce:animate-none"
-                      />
-                    ))}
+                  <div className="glass-card rounded-[22px] px-4 py-4 sm:px-5">
+                    <p className="text-[15px] font-semibold tracking-[-0.01em] text-fg">
+                      条件差不多齐了
+                    </p>
+                    <p className="mt-1 text-[13px] leading-relaxed text-fg2">
+                      现在可以生成一份送礼策略和礼物推荐。我会联网搜一份真实来源，再按你的关系和目的来判断。
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onGenerate}
+                      className="pressable mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-accent-fill px-5 text-[13px] font-semibold text-white hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    >
+                      <Sparkles className="size-4" strokeWidth={2} aria-hidden="true" />
+                      生成礼物推荐
+                    </button>
                   </div>
                 </section>
               )}
+
+              {brief.stage === "generating" && (
+                <GenerationProgress progress={generationProgress} onCancel={onCancelGeneration} />
+              )}
+
+              {brief.stage === "done" && brief.coach && <CoachReport coach={brief.coach} />}
 
               {brief.stage === "done" && brief.recommendations.length > 0 && (
                 <section className="mt-8" aria-labelledby="proposals-heading">

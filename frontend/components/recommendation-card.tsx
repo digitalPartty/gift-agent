@@ -1,6 +1,6 @@
 "use client";
 
-import { Link2, ShieldAlert } from "lucide-react";
+import { ExternalLink, Link2, ShieldAlert } from "lucide-react";
 import type { ProfileField, Recommendation } from "@/types/api";
 import { splitReason } from "@/lib/reason";
 import { cn } from "@/lib/utils";
@@ -34,6 +34,7 @@ export function RecommendationCard({
       style={{ animationDelay: `${140 + index * 90}ms` }}
     >
       <article
+        data-recommendation-card={recommendation.gift_id}
         className={cn(
           "glass-card rounded-[24px] px-4 py-4 transition-all duration-200 sm:px-5 sm:py-5",
           active && "card-active",
@@ -45,7 +46,9 @@ export function RecommendationCard({
             <h3 className="mt-1 text-[19px] leading-snug font-semibold tracking-[-0.02em] text-fg sm:text-[21px]">
               {recommendation.name}
             </h3>
-            <p className="mt-1.5 text-[14px] font-semibold text-fg">¥{recommendation.price}</p>
+            <p className="mt-1.5 text-[14px] font-semibold text-fg">
+              {recommendation.price > 0 ? `¥${recommendation.price}` : "价格待查"}
+            </p>
           </div>
           <MatchRing score={recommendation.match_score} />
         </div>
@@ -85,17 +88,38 @@ export function RecommendationCard({
             strokeWidth={1.9}
             aria-hidden="true"
           />
-          <span className="shrink-0 font-medium text-fg3">依据</span>
-          <span className="text-fg2">「{source?.quote ?? recommendation.evidence.phrase}」</span>
+          <span className="shrink-0 font-medium text-fg3">来自你的线索</span>
+          <span className="text-fg2">
+            {source ? `${source.label} · ${source.value}` : `「${recommendation.evidence.phrase}」`}
+          </span>
         </p>
 
-        <div className="mt-3 flex gap-2.5 rounded-[16px] bg-[var(--warn-soft)] px-3.5 py-2.5 text-[13px] leading-relaxed text-warn">
-          <ShieldAlert className="mt-0.5 size-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
-          <p className="flex-1">
-            <span className="font-semibold">避雷 </span>
-            <span>{recommendation.caution}</span>
-          </p>
+        <div className="mt-3.5 flex items-start gap-2 border-t border-[var(--ring-track)] pt-3.5">
+          <span className="mt-px inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--caution-soft)] px-2 py-0.5 text-[11px] font-semibold text-caution">
+            <ShieldAlert className="size-3" strokeWidth={2} aria-hidden="true" />
+            避雷
+          </span>
+          <p className="flex-1 text-[13px] leading-relaxed text-fg2">{recommendation.caution}</p>
         </div>
+
+        {recommendation.source?.url && (
+          <p className="mt-3 flex items-start gap-1.5 text-[12px] leading-relaxed text-fg3">
+            <ExternalLink
+              className="mt-0.5 size-3.5 shrink-0"
+              strokeWidth={1.9}
+              aria-hidden="true"
+            />
+            <span className="shrink-0">来源</span>
+            <a
+              href={recommendation.source.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="min-w-0 truncate text-accent underline underline-offset-2 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              {recommendation.source.title || recommendation.source.url}
+            </a>
+          </p>
+        )}
 
         <ul className="mt-3.5 flex flex-wrap gap-1.5" aria-label="标签">
           {recommendation.tags.map((tag) => (

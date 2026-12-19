@@ -2,6 +2,8 @@
 
 > 适用于 `backend/` 与 `frontend/`。新增约定先改本文档。
 
+复杂度控制与删减要求见 [Ponytail 代码精简规范](./PONYTAIL_REVIEW.md)，每次实现和 review 都必须遵守。
+
 ## 0. 通用约定
 
 - **语言**：标识符、注释、commit message 用英文；文档与 UI 文案用中文。
