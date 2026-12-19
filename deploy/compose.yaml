@@ -1,4 +1,4 @@
-# Gift Agent —— ora-vpn (<redacted-host>) · 部署名 gift-agent
+# Gift Agent —— ora-vpn · 部署名 gift-agent
 # 镜像由 .github/workflows/deploy.yaml 在 GitHub arm64 runner 上构建后推 ghcr。
 # 部署时 CI 会把下面的 :latest 换成该次构建的 commit SHA（compose 只在 image 字符串变化时才重建容器）。
 # 数据库复用已存在的 gift-agent-db 栈（外部 Docker 网络 gift-agent-db_default，不经 SSH 隧道）。

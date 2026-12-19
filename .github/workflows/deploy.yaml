@@ -12,6 +12,9 @@ permissions:
 jobs:
   build-deploy:
     runs-on: ubuntu-24.04-arm
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
     steps:
       - uses: actions/checkout@v4
 
@@ -62,11 +65,11 @@ jobs:
           mkdir -p ~/.ssh
           echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -H <redacted-host> >> ~/.ssh/known_hosts 2>/dev/null
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           # 关键：把 latest 换成 commit SHA，image 字符串变了 compose 才会重建容器
           sed -i "s|ghcr.io/digitalpartty/gift-agent-backend:latest|ghcr.io/digitalpartty/gift-agent-backend:${{ github.sha }}|" deploy/compose.yaml
           sed -i "s|ghcr.io/digitalpartty/gift-agent-frontend:latest|ghcr.io/digitalpartty/gift-agent-frontend:${{ github.sha }}|" deploy/compose.yaml
           grep "image: ghcr.io" deploy/compose.yaml
-          ssh -i ~/.ssh/id_ed25519 deploy@<redacted-host> 'mkdir -p /tmp/gift-agent-compose'
-          scp -i ~/.ssh/id_ed25519 deploy/compose.yaml deploy@<redacted-host>:/tmp/gift-agent-compose/
-          ssh -i ~/.ssh/id_ed25519 deploy@<redacted-host> 'sudo -n /usr/local/bin/app-deploy gift-agent /tmp/gift-agent-compose'
+          ssh -i ~/.ssh/id_ed25519 "$DEPLOY_USER@$DEPLOY_HOST" 'mkdir -p /tmp/gift-agent-compose'
+          scp -i ~/.ssh/id_ed25519 deploy/compose.yaml "$DEPLOY_USER@$DEPLOY_HOST:/tmp/gift-agent-compose/"
+          ssh -i ~/.ssh/id_ed25519 "$DEPLOY_USER@$DEPLOY_HOST" 'sudo -n /usr/local/bin/app-deploy gift-agent /tmp/gift-agent-compose'
