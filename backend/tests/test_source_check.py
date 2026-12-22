@@ -22,7 +22,7 @@ async def test_check_source_verifies_name_price_and_stock():
     assert check.source_verified is True
     assert check.price_verified is True
     assert check.in_stock is True
-    assert check.note == "来源已核验 · 价格一致"
+    assert check.note == "来源已核验 · 价格一致 · 页面显示有货"
 
 
 @pytest.mark.asyncio
@@ -59,7 +59,7 @@ async def test_check_source_reports_price_mismatch():
     )
     assert check.source_verified is True
     assert check.price_verified is False
-    assert check.note == "来源已核验 · 价格未核验"
+    assert check.note == "来源已核验 · 价格未核验 · 页面显示有货"
 
 
 def test_price_matches_requires_currency_or_unit():

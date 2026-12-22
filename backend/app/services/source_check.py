@@ -211,7 +211,9 @@ async def check_source(
         note = "来源已核验 · 价格一致"
     else:
         note = "来源已核验 · 价格未核验"
-    if stock is False:
+    if stock is True:
+        note += " · 页面显示有货"
+    elif stock is False:
         note += " · 页面提示缺货或下架"
     return SourceCheck(True, verified_price, stock, note)
 
