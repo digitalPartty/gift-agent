@@ -217,6 +217,8 @@ async def test_explicit_generation_uses_web_search_and_coach(
     assert done["brief"]["stage"] == "done"
     assert len(done["brief"]["recommendations"]) == 3
     assert done["brief"]["recommendations"][0]["source"]["url"] == "https://example.test/a"
+    assert done["brief"]["recommendations"][0]["verification"]["source_verified"] is False
+    assert done["brief"]["recommendations"][0]["verification"]["note"] == "参考方向，未核验价格"
     assert done["brief"]["coach"]["if_not_met"].startswith("没回馈")
     assert seen_queries and "礼物" in seen_queries[0]
 
@@ -224,6 +226,7 @@ async def test_explicit_generation_uses_web_search_and_coach(
     assert detail.json()["stage"] == "done"
     assert detail.json()["brief"]["coach"]["relationship_read"] == "你希望借生日向领导表达心意。"
     assert len(detail.json()["brief"]["recommendations"]) == 3
+    assert detail.json()["brief"]["recommendations"][0]["verification"]["source_verified"] is False
 
     # A new message after a report goes back to ready and clears the stale report.
     follow = await client.post(

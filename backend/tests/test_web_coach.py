@@ -6,6 +6,7 @@ import pytest
 
 from app.integrations.web_search import SearchResult, WebSearchError, search_web
 from app.services.profile import ProfileData, ProfileFieldData
+from app.services.prompts import WEB_COACH_SYSTEM
 from app.services.web_coach import build_search_queries, generate_web_coach, validate_web_coach
 
 
@@ -60,6 +61,11 @@ def test_build_search_queries_include_relationship_and_goal():
     assert queries
     assert "上司" in queries[0]
     assert "职场铺路" in " ".join(queries)
+
+
+def test_web_coach_prompt_forbids_unstated_giver_identity():
+    assert "不要推断用户本人的性别" in WEB_COACH_SYSTEM
+    assert "不能写成“母女”" in WEB_COACH_SYSTEM
 
 
 def test_build_search_queries_for_condolence_use_funeral_wording():
@@ -120,6 +126,125 @@ def test_validate_web_coach_rejects_unlisted_source():
     assert isinstance(recs, list)
     recs[0]["source_url"] = "https://invented.example/x"
     assert validate_web_coach(payload, results=make_results(), fields=make_fields()) is None
+
+
+def test_validate_web_coach_rejects_price_below_budget_min():
+    payload = valid_response()
+    recs = payload["recommendations"]
+    assert isinstance(recs, list)
+    recs[0]["price"] = 268
+    profile = ProfileData(relation="superior", occasion="birthday", budget_min=300, budget_max=500)
+    assert (
+        validate_web_coach(
+            payload,
+            results=make_results(),
+            fields=make_fields(),
+            profile=profile,
+            user_texts=["主要想职场铺路"],
+        )
+        is None
+    )
+
+
+def test_validate_web_coach_rejects_price_above_budget_max():
+    payload = valid_response()
+    recs = payload["recommendations"]
+    assert isinstance(recs, list)
+    recs[0]["price"] = 600
+    profile = ProfileData(relation="superior", occasion="birthday", budget_max=500)
+    assert (
+        validate_web_coach(payload, results=make_results(), fields=make_fields(), profile=profile)
+        is None
+    )
+
+
+def test_validate_web_coach_allows_unknown_price_within_budget():
+    profile = ProfileData(relation="superior", occasion="birthday", budget_max=500)
+    assert (
+        validate_web_coach(
+            valid_response(),
+            results=make_results(),
+            fields=make_fields(),
+            profile=profile,
+            user_texts=["主要想职场铺路"],
+        )
+        is not None
+    )
+
+
+def test_validate_web_coach_rejects_taboo_conflict():
+    payload = valid_response()
+    recs = payload["recommendations"]
+    assert isinstance(recs, list)
+    recs[0]["name"] = "香水礼盒"
+    profile = ProfileData(taboos=["香水"])
+    assert (
+        validate_web_coach(payload, results=make_results(), fields=make_fields(), profile=profile)
+        is None
+    )
+
+
+def test_validate_web_coach_rejects_owned_item_but_keeps_its_accessory():
+    payload = valid_response()
+    recs = payload["recommendations"]
+    assert isinstance(recs, list)
+    profile = ProfileData(already_has=["微单相机"])
+    recs[0]["name"] = "微单相机"
+    assert (
+        validate_web_coach(payload, results=make_results(), fields=make_fields(), profile=profile)
+        is None
+    )
+    recs[0]["name"] = "适配微单的皮质相机背带"
+    assert (
+        validate_web_coach(payload, results=make_results(), fields=make_fields(), profile=profile)
+        is not None
+    )
+
+
+def test_validate_web_coach_rejects_evidence_not_verbatim_from_user_messages():
+    payload = valid_response()
+    profile = ProfileData(relation="superior", occasion="birthday", budget_max=500)
+    assert (
+        validate_web_coach(
+            payload,
+            results=make_results(),
+            fields=make_fields(),
+            profile=profile,
+            user_texts=["完全无关的一句话"],
+        )
+        is None
+    )
+
+
+@pytest.mark.asyncio
+async def test_generate_web_coach_feeds_validation_error_back_on_retry():
+    class BudgetClient:
+        def __init__(self) -> None:
+            self.users: list[str] = []
+
+        async def complete_json(
+            self, *, system: str, user: str, model: str | None = None
+        ) -> dict[str, Any]:
+            self.users.append(user)
+            if len(self.users) == 1:
+                payload = valid_response()
+                recs = payload["recommendations"]
+                assert isinstance(recs, list)
+                recs[0]["price"] = 600
+                return payload
+            return valid_response()
+
+    client = BudgetClient()
+    result = await generate_web_coach(
+        client,
+        profile=ProfileData(relation="superior", occasion="birthday", budget_max=500),
+        fields=make_fields(),
+        results=make_results(),
+        user_texts=["主要想职场铺路"],
+    )
+    assert result is not None
+    assert len(client.users) == 2
+    assert "高于预算上限 500 元" in client.users[1]
 
 
 @pytest.mark.asyncio

@@ -26,6 +26,13 @@ class RecommendationSourceOut(BaseModel):
     snippet: str = ""
 
 
+class RecommendationVerificationOut(BaseModel):
+    source_verified: bool = False
+    price_verified: bool = False
+    in_stock: bool | None = None
+    note: str = ""
+
+
 class CoachOut(BaseModel):
     relationship_read: str = ""
     what_you_gain: str = ""
@@ -46,6 +53,7 @@ class RecommendationOut(BaseModel):
     caution: str
     tags: list[str]
     source: RecommendationSourceOut | None = None
+    verification: RecommendationVerificationOut | None = None
 
 
 class GiftBriefOut(BaseModel):

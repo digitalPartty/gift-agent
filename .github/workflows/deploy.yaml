@@ -10,7 +10,25 @@ permissions:
   packages: write
 
 jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen
+      - name: Backend unit tests
+        working-directory: backend
+        run: uv run pytest --ignore=tests/integration
+      - name: Recommendation accuracy gate
+        working-directory: backend
+        run: uv run python evals/run_eval.py
+
   build-deploy:
+    needs: quality-gate
     runs-on: ubuntu-24.04-arm
     env:
       DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}

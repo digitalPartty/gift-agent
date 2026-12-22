@@ -49,6 +49,16 @@ export function RecommendationCard({
             <p className="mt-1.5 text-[14px] font-semibold text-fg">
               {recommendation.price > 0 ? `¥${recommendation.price}` : "价格待查"}
             </p>
+            {recommendation.verification?.note && (
+              <p
+                className={cn(
+                  "mt-1 text-[11.5px] font-medium",
+                  recommendation.verification.source_verified ? "text-green" : "text-warn",
+                )}
+              >
+                {recommendation.verification.note}
+              </p>
+            )}
           </div>
           <MatchRing score={recommendation.match_score} />
         </div>

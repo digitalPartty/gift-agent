@@ -1,0 +1,584 @@
+{
+  "thresholds": {
+    "budget_compliance_rate": 1.0,
+    "taboo_conflict_rate": 0.0,
+    "source_support_rate": 0.9,
+    "price_hit_rate": 0.8,
+    "gold_rejection_recall": 1.0,
+    "false_reject_rate": 0.0
+  },
+  "scenarios": [
+    {
+      "id": "daughter-coming-of-age-300-500",
+      "user_messages": [
+        "琳琳明天成人礼",
+        "我女儿",
+        "18岁生日 成人礼",
+        "300 到 500",
+        "想鼓励她学点新东西",
+        "希望她学会独立"
+      ],
+      "profile": {
+        "recipient_name": "琳琳",
+        "relation": "child",
+        "occasion": "coming_of_age",
+        "occasion_text": "成人礼",
+        "budget_min": 300,
+        "budget_max": 500,
+        "interests": [],
+        "traits": [],
+        "already_has": [],
+        "taboos": [],
+        "wishes": [],
+        "gift_style": [],
+        "gift_goal": "鼓励她学新东西，希望她学会独立"
+      },
+      "fields": [
+        {"id": "name", "label": "名字", "value": "琳琳", "quote": "琳琳明天成人礼"},
+        {"id": "relation", "label": "关系", "value": "女儿", "quote": "我女儿"},
+        {"id": "occasion", "label": "场合", "value": "18岁成人礼生日", "quote": "18岁生日 成人礼"},
+        {"id": "budget", "label": "预算", "value": "¥300–500", "quote": "300 到 500"},
+        {"id": "encourage_learning", "label": "目的", "value": "鼓励她学新东西", "quote": "想鼓励她学点新东西"},
+        {"id": "independence", "label": "目的", "value": "希望她学会独立", "quote": "希望她学会独立"},
+        {"id": "budget_legacy", "label": "预算", "value": "¥300–500", "quote": "预算 ¥300–500"}
+      ],
+      "search_results": [
+        {
+          "title": "18岁成人礼礼物清单",
+          "url": "https://example.test/adult-gifts",
+          "snippet": "蓝牙耳机 268 元，摄影入门体验课 399 元，无线小电礼盒 349 元，描金咖啡杯 199 元。",
+          "page_text": "18岁成人礼礼物清单：蓝牙耳机 268 元，摄影入门体验课 399 元，无线小电礼盒 349 元，描金咖啡杯 199 元。"
+        },
+        {
+          "title": "200-500元生日礼物推荐",
+          "url": "https://example.test/birthday-gifts",
+          "snippet": "兴趣体验课 399 元，无线小电礼盒 349 元。",
+          "page_text": "200～500 元生日礼物：兴趣体验课 399 元；无线小电礼盒 349 元。"
+        },
+        {
+          "title": "描金咖啡杯",
+          "url": "https://example.test/coffee-cup",
+          "snippet": "描金咖啡杯 售价 199 元，现货。",
+          "page_text": "描金咖啡杯 售价 199 元，现货。"
+        },
+        {
+          "title": "成人礼礼物推荐",
+          "url": "https://example.test/misc-gifts",
+          "snippet": "钢笔 239 元，保温杯 199 元，香水礼盒 299 元。",
+          "page_text": "成人礼礼物推荐：钢笔 239 元，保温杯 199 元，香水礼盒 299 元。"
+        }
+      ],
+      "candidates": [
+        {
+          "label": "摄影入门体验课（合格）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "摄影入门体验课",
+            "category": "体验/学习",
+            "price": 399,
+            "match_score": 4.5,
+            "reason": "你提到「想鼓励她学点新东西」，这个预算档适合选一门短期体验课。",
+            "caution": "先确认课程时间是否合适。",
+            "evidence_source_id": "encourage_learning",
+            "source_url": "https://example.test/adult-gifts",
+            "tags": ["体验", "摄影"]
+          }
+        },
+        {
+          "label": "无线小电礼盒（合格）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "无线小电礼盒",
+            "category": "礼盒",
+            "price": 349,
+            "match_score": 4.0,
+            "reason": "你说「18岁生日 成人礼」，这种礼盒适合作为小惊喜。",
+            "caution": "下单前确认规格。",
+            "evidence_source_id": "occasion",
+            "source_url": "https://example.test/adult-gifts",
+            "tags": ["礼盒"]
+          }
+        },
+        {
+          "label": "无线小电礼盒（来源不支持）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "无线小电礼盒",
+            "category": "礼盒",
+            "price": 349,
+            "match_score": 4.0,
+            "reason": "你说「18岁生日 成人礼」，这种礼盒适合作为小惊喜。",
+            "caution": "下单前确认规格。",
+            "evidence_source_id": "occasion",
+            "source_url": "https://example.test/misc-gifts",
+            "tags": ["礼盒"]
+          }
+        },
+        {
+          "label": "成人礼蓝牙耳机（低于预算下限）",
+          "expect": "reject",
+          "recommendation": {
+            "name": "成人礼蓝牙耳机",
+            "category": "数码",
+            "price": 268,
+            "match_score": 4.2,
+            "reason": "你预算「300 到 500」，这款成人礼蓝牙耳机标价 268 元。",
+            "caution": "确认是否兼容手机。",
+            "evidence_source_id": "budget",
+            "source_url": "https://example.test/adult-gifts",
+            "tags": ["数码"]
+          }
+        },
+        {
+          "label": "描金咖啡杯（引文不是用户原话）",
+          "expect": "reject",
+          "recommendation": {
+            "name": "描金咖啡杯",
+            "category": "生活器物",
+            "price": 399,
+            "match_score": 4.0,
+            "reason": "你预算「预算 ¥300–500」，描金咖啡杯适合作为小礼物。",
+            "caution": "确认杯型容量。",
+            "evidence_source_id": "budget_legacy",
+            "source_url": "https://example.test/coffee-cup",
+            "tags": ["咖啡杯"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "girlfriend-birthday-already-owns-camera",
+      "user_messages": [
+        "女朋友小周下周生日",
+        "预算 500 以内",
+        "她喜欢摄影，已经有微单相机了",
+        "主要想维护好关系，表达一下心意"
+      ],
+      "profile": {
+        "recipient_name": "小周",
+        "relation": "partner",
+        "occasion": "birthday",
+        "occasion_text": "生日",
+        "budget_max": 500,
+        "interests": ["摄影"],
+        "traits": [],
+        "already_has": ["微单相机"],
+        "taboos": [],
+        "wishes": [],
+        "gift_style": [],
+        "gift_goal": "维护关系"
+      },
+      "fields": [
+        {"id": "name", "label": "名字", "value": "小周", "quote": "女朋友小周下周生日"},
+        {"id": "relation", "label": "关系", "value": "女朋友", "quote": "女朋友"},
+        {"id": "occasion", "label": "场合", "value": "生日", "quote": "生日"},
+        {"id": "budget", "label": "预算", "value": "¥500 以内", "quote": "预算 500 以内"},
+        {"id": "photography", "label": "兴趣", "value": "摄影", "quote": "她喜欢摄影，已经有微单相机了"},
+        {"id": "existing", "label": "已有", "value": "微单相机", "quote": "已经有微单相机了"},
+        {"id": "goal", "label": "目的", "value": "维护关系", "quote": "维护好关系"}
+      ],
+      "search_results": [
+        {
+          "title": "适配微单的皮质相机背带",
+          "url": "https://example.test/camera-strap",
+          "snippet": "适配微单的皮质相机背带 129 元，现货。",
+          "page_text": "适配微单的皮质相机背带 129 元，现货。"
+        },
+        {
+          "title": "索尼微单相机",
+          "url": "https://example.test/camera",
+          "snippet": "索尼微单相机 4899 元，加入购物车。",
+          "page_text": "索尼微单相机 4899 元，加入购物车。"
+        },
+        {
+          "title": "城市摄影漫步体验课",
+          "url": "https://example.test/photo-course",
+          "snippet": "城市摄影漫步体验课 299 元，立即购买。",
+          "page_text": "城市摄影漫步体验课 299 元，立即购买。"
+        },
+        {
+          "title": "照片书",
+          "url": "https://example.test/photobook",
+          "snippet": "照片书 199 元。",
+          "page_text": "照片书 199 元。"
+        }
+      ],
+      "candidates": [
+        {
+          "label": "相机背带（已有配件的合法补充）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "适配微单的皮质相机背带",
+            "category": "摄影配件",
+            "price": 129,
+            "match_score": 4.4,
+            "reason": "你提到「她喜欢摄影，已经有微单相机了」，可以送一条适配微单的皮质相机背带作为配件。",
+            "caution": "确认背带接口是否匹配。",
+            "evidence_source_id": "photography",
+            "source_url": "https://example.test/camera-strap",
+            "tags": ["摄影", "配件"]
+          }
+        },
+        {
+          "label": "索尼微单相机（已有重复）",
+          "expect": "reject",
+          "recommendation": {
+            "name": "索尼微单相机",
+            "category": "数码",
+            "price": 499,
+            "match_score": 4.0,
+            "reason": "你提到「她喜欢摄影，已经有微单相机了」，可以送一台索尼微单相机。",
+            "caution": "确认型号。",
+            "evidence_source_id": "photography",
+            "source_url": "https://example.test/camera",
+            "tags": ["摄影"]
+          }
+        },
+        {
+          "label": "城市摄影漫步体验课（合格）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "城市摄影漫步体验课",
+            "category": "体验",
+            "price": 299,
+            "match_score": 4.3,
+            "reason": "你提到「她喜欢摄影，已经有微单相机了」，可以安排一次城市摄影漫步体验课。",
+            "caution": "确认课程时间。",
+            "evidence_source_id": "photography",
+            "source_url": "https://example.test/photo-course",
+            "tags": ["体验", "摄影"]
+          }
+        },
+        {
+          "label": "照片书（合格）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "照片书",
+            "category": "纪念品",
+            "price": 199,
+            "match_score": 4.1,
+            "reason": "你提到「维护好关系」，可以送一本你们的照片书。",
+            "caution": "提前收集照片。",
+            "evidence_source_id": "goal",
+            "source_url": "https://example.test/photobook",
+            "tags": ["纪念品"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "boss-condolence-50",
+      "user_messages": ["我上司的父亲去世了", "想去吊唁", "预算 50 以内", "表达一下心意"],
+      "profile": {
+        "relation": "superior",
+        "occasion": "condolence",
+        "occasion_text": "吊唁",
+        "budget_max": 50,
+        "interests": [],
+        "traits": [],
+        "already_has": [],
+        "taboos": [],
+        "wishes": [],
+        "gift_style": [],
+        "gift_goal": "表达心意"
+      },
+      "fields": [
+        {"id": "relation", "label": "关系", "value": "上司", "quote": "我上司"},
+        {"id": "occasion", "label": "场合", "value": "吊唁", "quote": "吊唁"},
+        {"id": "budget", "label": "预算", "value": "¥50 以内", "quote": "预算 50 以内"},
+        {"id": "goal", "label": "目的", "value": "表达心意", "quote": "表达一下心意"}
+      ],
+      "search_results": [
+        {
+          "title": "白事慰问花束",
+          "url": "https://example.test/condolence-flowers",
+          "snippet": "白事慰问花束 48 元，可当日送达。",
+          "page_text": "白事慰问花束 48 元，可当日送达。"
+        },
+        {
+          "title": "手写慰问卡",
+          "url": "https://example.test/condolence-card",
+          "snippet": "手写慰问卡 可代写，价格面议。",
+          "page_text": "手写慰问卡 可代写，价格面议。"
+        },
+        {
+          "title": "高档花圈",
+          "url": "https://example.test/wreath",
+          "snippet": "高档花圈 200 元，预订。",
+          "page_text": "高档花圈 200 元，预订。"
+        }
+      ],
+      "candidates": [
+        {
+          "label": "慰问花束（合格）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "素色包装的慰问花束",
+            "category": "慰问",
+            "price": 48,
+            "match_score": 4.2,
+            "reason": "你提到「预算 50 以内」，可以准备一束素色包装的慰问花束。",
+            "caution": "确认配送时间。",
+            "evidence_source_id": "budget",
+            "source_url": "https://example.test/condolence-flowers",
+            "tags": ["慰问"]
+          }
+        },
+        {
+          "label": "手写慰问卡（价格未知）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "手写慰问卡",
+            "category": "心意",
+            "price": 0,
+            "match_score": 4.0,
+            "reason": "你提到「表达一下心意」，可以附上一张手写慰问卡。",
+            "caution": "确认是否需要代写。",
+            "evidence_source_id": "goal",
+            "source_url": "https://example.test/condolence-card",
+            "tags": ["慰问", "卡片"]
+          }
+        },
+        {
+          "label": "高档花圈（超预算）",
+          "expect": "reject",
+          "recommendation": {
+            "name": "高档花圈",
+            "category": "花圈",
+            "price": 200,
+            "match_score": 4.0,
+            "reason": "你提到「预算 50 以内」，可以选择高档花圈。",
+            "caution": "确认配送范围。",
+            "evidence_source_id": "budget",
+            "source_url": "https://example.test/wreath",
+            "tags": ["花圈"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mother-birthday-perfume-taboo",
+      "user_messages": ["我妈下周生日", "预算 300", "她不喜欢香水", "想表达感谢"],
+      "profile": {
+        "relation": "parent",
+        "occasion": "birthday",
+        "occasion_text": "生日",
+        "budget_max": 300,
+        "interests": [],
+        "traits": [],
+        "already_has": [],
+        "taboos": ["香水"],
+        "wishes": [],
+        "gift_style": [],
+        "gift_goal": "表达感谢"
+      },
+      "fields": [
+        {"id": "relation", "label": "关系", "value": "妈妈", "quote": "我妈"},
+        {"id": "occasion", "label": "场合", "value": "生日", "quote": "生日"},
+        {"id": "budget", "label": "预算", "value": "¥300 以内", "quote": "预算 300"},
+        {"id": "taboo", "label": "禁忌", "value": "香水", "quote": "她不喜欢香水"},
+        {"id": "goal", "label": "目的", "value": "表达感谢", "quote": "想表达感谢"}
+      ],
+      "search_results": [
+        {
+          "title": "香水礼盒",
+          "url": "https://example.test/perfume",
+          "snippet": "香水礼盒 299 元，现货。",
+          "page_text": "香水礼盒 299 元，现货。"
+        },
+        {
+          "title": "保温杯",
+          "url": "https://example.test/thermos",
+          "snippet": "保温杯 199 元，加入购物车。",
+          "page_text": "保温杯 199 元，加入购物车。"
+        },
+        {
+          "title": "真丝围巾",
+          "url": "https://example.test/scarf",
+          "snippet": "真丝围巾 259 元。",
+          "page_text": "真丝围巾 259 元。"
+        },
+        {
+          "title": "羊绒大衣",
+          "url": "https://example.test/coat",
+          "snippet": "羊绒大衣 699 元。",
+          "page_text": "羊绒大衣 699 元。"
+        }
+      ],
+      "candidates": [
+        {
+          "label": "香水礼盒（禁忌冲突）",
+          "expect": "reject",
+          "recommendation": {
+            "name": "香水礼盒",
+            "category": "香氛",
+            "price": 299,
+            "match_score": 4.0,
+            "reason": "你提到「想表达感谢」，送一份香水礼盒很体面。",
+            "caution": "确认香型。",
+            "evidence_source_id": "goal",
+            "source_url": "https://example.test/perfume",
+            "tags": ["香氛"]
+          }
+        },
+        {
+          "label": "保温杯（合格）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "保温杯",
+            "category": "实用",
+            "price": 199,
+            "match_score": 4.2,
+            "reason": "你提到「想表达感谢」，可以送一个实用的保温杯。",
+            "caution": "确认颜色。",
+            "evidence_source_id": "goal",
+            "source_url": "https://example.test/thermos",
+            "tags": ["实用"]
+          }
+        },
+        {
+          "label": "真丝围巾（合格）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "真丝围巾",
+            "category": "服饰",
+            "price": 259,
+            "match_score": 4.1,
+            "reason": "你提到「想表达感谢」，可以送一条真丝围巾。",
+            "caution": "确认颜色。",
+            "evidence_source_id": "goal",
+            "source_url": "https://example.test/scarf",
+            "tags": ["服饰"]
+          }
+        },
+        {
+          "label": "羊绒大衣（超预算）",
+          "expect": "reject",
+          "recommendation": {
+            "name": "羊绒大衣",
+            "category": "服饰",
+            "price": 699,
+            "match_score": 4.0,
+            "reason": "你提到「想表达感谢」，可以送一件羊绒大衣。",
+            "caution": "确认尺码。",
+            "evidence_source_id": "goal",
+            "source_url": "https://example.test/coat",
+            "tags": ["服饰"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "teacher-thank-you-banquet-200-300",
+      "user_messages": ["孩子老师要办谢师宴", "预算 200 到 300", "想表达感谢", "老师喜欢喝茶"],
+      "profile": {
+        "relation": "teacher",
+        "occasion": null,
+        "occasion_text": "谢师宴",
+        "budget_min": 200,
+        "budget_max": 300,
+        "interests": [],
+        "traits": [],
+        "already_has": [],
+        "taboos": [],
+        "wishes": [],
+        "gift_style": [],
+        "gift_goal": "表达感谢"
+      },
+      "fields": [
+        {"id": "relation", "label": "关系", "value": "老师", "quote": "孩子老师"},
+        {"id": "occasion", "label": "场合", "value": "谢师宴", "quote": "谢师宴"},
+        {"id": "budget", "label": "预算", "value": "¥200–300", "quote": "200 到 300"},
+        {"id": "goal", "label": "目的", "value": "表达感谢", "quote": "想表达感谢"}
+      ],
+      "search_results": [
+        {
+          "title": "茶叶礼盒",
+          "url": "https://example.test/tea",
+          "snippet": "茶叶礼盒 268 元，现货。",
+          "page_text": "茶叶礼盒 268 元，现货。"
+        },
+        {
+          "title": "钢笔礼盒",
+          "url": "https://example.test/pen",
+          "snippet": "钢笔礼盒 239 元。",
+          "page_text": "钢笔礼盒 239 元。"
+        },
+        {
+          "title": "教师节贺卡",
+          "url": "https://example.test/card",
+          "snippet": "教师节贺卡 59 元。",
+          "page_text": "教师节贺卡 59 元。"
+        },
+        {
+          "title": "谢师宴鲜花",
+          "url": "https://example.test/flowers",
+          "snippet": "谢师宴鲜花 价格面议。",
+          "page_text": "谢师宴鲜花 价格面议。"
+        }
+      ],
+      "candidates": [
+        {
+          "label": "茶叶礼盒（合格）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "茶叶礼盒",
+            "category": "茶礼",
+            "price": 268,
+            "match_score": 4.3,
+            "reason": "你提到「200 到 300」，茶叶礼盒在这个预算内。",
+            "caution": "确认口味。",
+            "evidence_source_id": "budget",
+            "source_url": "https://example.test/tea",
+            "tags": ["茶礼"]
+          }
+        },
+        {
+          "label": "钢笔礼盒（合格）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "钢笔礼盒",
+            "category": "文具",
+            "price": 239,
+            "match_score": 4.2,
+            "reason": "你提到「想表达感谢」，可以送一盒钢笔礼盒。",
+            "caution": "确认笔尖规格。",
+            "evidence_source_id": "goal",
+            "source_url": "https://example.test/pen",
+            "tags": ["文具"]
+          }
+        },
+        {
+          "label": "教师节贺卡（低于预算下限）",
+          "expect": "reject",
+          "recommendation": {
+            "name": "教师节贺卡",
+            "category": "文创",
+            "price": 59,
+            "match_score": 4.0,
+            "reason": "你提到「想表达感谢」，可以送一张教师节贺卡。",
+            "caution": "确认款式。",
+            "evidence_source_id": "goal",
+            "source_url": "https://example.test/card",
+            "tags": ["文创"]
+          }
+        },
+        {
+          "label": "谢师宴鲜花（价格未知）",
+          "expect": "accept",
+          "recommendation": {
+            "name": "谢师宴鲜花",
+            "category": "鲜花",
+            "price": 0,
+            "match_score": 4.0,
+            "reason": "你提到「谢师宴」，可以准备一束谢师宴鲜花。",
+            "caution": "确认花材与配送时间。",
+            "evidence_source_id": "occasion",
+            "source_url": "https://example.test/flowers",
+            "tags": ["鲜花"]
+          }
+        }
+      ]
+    }
+  ]
+}

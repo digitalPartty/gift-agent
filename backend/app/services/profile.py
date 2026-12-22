@@ -332,7 +332,10 @@ def _extract_recipient_name(text: str, relation_keyword: str) -> str | None:
 
 
 def _relation_quote(clause: str, keyword: str, name: str | None) -> str:
-    return f"{keyword}{name or ''}" if name else keyword
+    combined = f"{keyword}{name}" if name else ""
+    # The quote must stay a verbatim slice of the user's message; only attach
+    # the name when it directly follows the relation keyword in this clause.
+    return combined if combined and combined in clause else keyword
 
 
 def _occasion_quote(clause: str, keyword: str) -> str:
@@ -358,7 +361,7 @@ def _budget_label(budget_min: int | None, budget_max: int | None) -> str:
     return "预算待定"
 
 
-def _parse_budget(text: str, profile: ProfileData) -> tuple[int | None, int | None] | None:
+def _parse_budget(text: str, profile: ProfileData) -> tuple[int | None, int | None, str] | None:
     low = profile.budget_min
     high = profile.budget_max
 
@@ -369,7 +372,7 @@ def _parse_budget(text: str, profile: ProfileData) -> tuple[int | None, int | No
     if range_match and re.search(r"预算|价位|价格|元|块|[-~—–到至]", text):
         left, right = int(range_match.group(1)), int(range_match.group(2))
         if left <= right:
-            return left, right
+            return left, right, range_match.group(0).strip()
 
     max_match = re.search(
         r"(?:不超过|最多|低于|少于|别超过|预算(?:是|在|大概|约|差不多|为)?|最好|控制在|封顶)?"
@@ -380,18 +383,30 @@ def _parse_budget(text: str, profile: ProfileData) -> tuple[int | None, int | No
         amount = int(max_match.group(1))
         qualifier = max_match.group(2)
         if qualifier in {"左右", "上下"}:
-            return int(amount * 0.8), amount
-        return (low if low is not None and low <= amount else None), amount
+            return int(amount * 0.8), amount, max_match.group(0).strip()
+        return (
+            (low if low is not None and low <= amount else None),
+            amount,
+            max_match.group(0).strip(),
+        )
 
     min_match = re.search(r"(?:至少|不低于|高于|起步)\s*[¥￥]?\s*(\d{2,6})", text)
     if min_match:
         amount = int(min_match.group(1))
-        return amount, (high if high is not None and high >= amount else None)
+        return (
+            amount,
+            (high if high is not None and high >= amount else None),
+            min_match.group(0).strip(),
+        )
 
     above_match = re.search(r"[¥￥]?\s*(\d{2,6})\s*(?:元|块)?\s*以上", text)
     if above_match:
         amount = int(above_match.group(1))
-        return amount, (high if high is not None and high >= amount else None)
+        return (
+            amount,
+            (high if high is not None and high >= amount else None),
+            above_match.group(0).strip(),
+        )
 
     explicit_match = re.search(
         r"(?:不超过|最多|低于|少于|别超过)\s*[¥￥]?\s*(\d{2,6})",
@@ -399,7 +414,11 @@ def _parse_budget(text: str, profile: ProfileData) -> tuple[int | None, int | No
     )
     if explicit_match:
         amount = int(explicit_match.group(1))
-        return (low if low is not None and low <= amount else None), amount
+        return (
+            (low if low is not None and low <= amount else None),
+            amount,
+            explicit_match.group(0).strip(),
+        )
 
     generic_match = re.search(
         r"预算\s*(?:是|在|大概|约|差不多|为)?\s*[¥￥]?\s*(\d{2,6})\s*(?:元|块)?",
@@ -407,13 +426,17 @@ def _parse_budget(text: str, profile: ProfileData) -> tuple[int | None, int | No
     )
     if generic_match:
         amount = int(generic_match.group(1))
-        return (low if low is not None and low <= amount else None), amount
+        return (
+            (low if low is not None and low <= amount else None),
+            amount,
+            generic_match.group(0).strip(),
+        )
 
     if "便宜" in text and high is not None:
         new_high = max(50, int(high * 0.8))
-        return (low if low is not None and low <= new_high else None), new_high
+        return (low if low is not None and low <= new_high else None), new_high, text.strip()
     if ("贵一点" in text or "提高预算" in text) and high is not None:
-        return low, int(high * 1.25)
+        return low, int(high * 1.25), text.strip()
     return None
 
 
@@ -655,9 +678,9 @@ def extract_profile(
 
     parsed_budget = _parse_budget(text, profile)
     if parsed_budget is not None:
-        profile.budget_min, profile.budget_max = parsed_budget
+        profile.budget_min, profile.budget_max, budget_quote = parsed_budget
         label = _budget_label(profile.budget_min, profile.budget_max)
-        incoming.append(ProfileFieldData("budget", "预算", label, f"预算 {label}"))
+        incoming.append(ProfileFieldData("budget", "预算", label, budget_quote))
 
     if profile.relation is None and profile.recipient_name is None:
         profile.recipient_name = None
@@ -695,7 +718,7 @@ def reconcile_profile(profile: ProfileData, fields: list[ProfileFieldData]) -> P
         ):
             parsed = _parse_budget(value, profile)
             if parsed is not None:
-                profile.budget_min, profile.budget_max = parsed
+                profile.budget_min, profile.budget_max = parsed[0], parsed[1]
         if not profile.recipient_name and (item.id == "name" or item.label == "名字"):
             profile.recipient_name = value
     if profile.occasion and not profile.occasion_text:
@@ -711,6 +734,29 @@ def reconcile_profile(profile: ProfileData, fields: list[ProfileFieldData]) -> P
         if goals:
             profile.gift_goal = "，".join(goals)
     return profile
+
+
+def repair_field_quotes(
+    fields: list[ProfileFieldData], user_texts: list[str]
+) -> list[ProfileFieldData]:
+    """Self-heal legacy quotes that are not a verbatim slice of any user message."""
+    joined = "\n".join(user_texts)
+    repaired: list[ProfileFieldData] = []
+    for item in fields:
+        if item.quote and item.quote in joined:
+            repaired.append(item)
+            continue
+        quote = (
+            item.value if item.value and any(item.value in text for text in user_texts) else None
+        )
+        if quote is None and (item.id == "budget" or item.label == "预算"):
+            for text in user_texts:
+                parsed = _parse_budget(text, ProfileData())
+                if parsed is not None:
+                    quote = parsed[2]
+                    break
+        repaired.append(ProfileFieldData(item.id, item.label, item.value, quote or item.quote))
+    return repaired
 
 
 def missing_labels(profile: ProfileData) -> list[str]:

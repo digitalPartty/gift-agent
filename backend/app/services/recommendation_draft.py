@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 
@@ -12,7 +13,7 @@ class RecommendationDraft:
     price: int
     match_score: float
     reason: str
-    evidence: dict[str, str]
+    evidence: dict[str, Any]
     caution: str
     tags: list[str]
     source_title: str | None = None

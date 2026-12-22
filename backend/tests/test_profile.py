@@ -6,6 +6,7 @@ from app.services.profile import (
     missing_labels,
     next_question,
     reconcile_profile,
+    repair_field_quotes,
 )
 
 
@@ -62,6 +63,30 @@ def test_coming_of_age_is_recognized_as_its_own_occasion():
 def test_coming_of_age_wins_over_birthday_when_both_are_mentioned():
     result = extract_profile("18岁生日 成人礼", ProfileData(), [])
     assert result.profile.occasion == "coming_of_age"
+
+
+def test_relation_quote_is_verbatim_when_name_comes_from_an_earlier_turn():
+    result = extract_profile("我女儿", ProfileData(recipient_name="琳琳"), [])
+    relation = next(field for field in result.fields if field.id == "relation")
+    assert relation.quote == "女儿"
+    assert relation.quote in "我女儿"
+
+
+def test_budget_quote_is_a_verbatim_slice_of_the_user_message():
+    result = extract_profile("预算 300 到 500", ProfileData(), [])
+    budget = next(field for field in result.fields if field.id == "budget")
+    assert budget.quote
+    assert budget.quote in "预算 300 到 500"
+
+
+def test_repair_field_quotes_fixes_legacy_budget_and_relation_quotes():
+    fields = [
+        ProfileFieldData("budget", "预算", "¥50 以内", "预算 ¥50 以内"),
+        ProfileFieldData("relation", "关系", "女儿", "女儿琳琳"),
+    ]
+    fixed = repair_field_quotes(fields, ["预算 50 以内", "我女儿"])
+    assert fixed[0].quote == "预算 50 以内"
+    assert fixed[1].quote == "女儿"
 
 
 def test_reconcile_profile_combines_existing_purpose_fields():

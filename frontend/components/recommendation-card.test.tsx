@@ -31,4 +31,28 @@ describe("RecommendationCard", () => {
     fireEvent.click(phrase);
     expect(onToggle).toHaveBeenCalledWith(recommendation.gift_id);
   });
+
+  it("renders the verification note when a source could not be checked", () => {
+    render(
+      <ul>
+        <RecommendationCard
+          recommendation={{
+            ...recommendation,
+            verification: {
+              source_verified: false,
+              price_verified: false,
+              in_stock: null,
+              note: "参考方向，未核验价格",
+            },
+          }}
+          index={0}
+          active={false}
+          onHover={vi.fn()}
+          onToggle={vi.fn()}
+        />
+      </ul>,
+    );
+
+    expect(screen.getByText("参考方向，未核验价格")).toBeInTheDocument();
+  });
 });

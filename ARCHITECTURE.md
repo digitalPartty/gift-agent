@@ -313,10 +313,10 @@ Namespace 建议：`("recipient_profile", user_id, recipient_id)`、`("gift_hist
 
 ### 5.2 预组装提示词、送礼教练与联网搜索（当前实现）
 
-- `app/services/prompts/__init__.py` 是唯一提示词模板来源，版本化常量：`EXTRACT_SYSTEM`（extract-v2）、`INTERVIEW_SYSTEM`（interview-v1）、`WEB_COACH_SYSTEM`（coach-web-v2）。运行时把 `<existing_profile>/<known_fields>/<user_message>` 或 `<profile>/<fields>/<web_results>` 填进去，不在节点函数里拼大段字符串。
+- `app/services/prompts/__init__.py` 是唯一提示词模板来源，版本化常量：`EXTRACT_SYSTEM`（extract-v2）、`INTERVIEW_SYSTEM`（interview-v1）、`WEB_COACH_SYSTEM`（coach-web-v3）。运行时把 `<existing_profile>/<known_fields>/<user_message>` 或 `<profile>/<fields>/<web_results>` 填进去，不在节点函数里拼大段字符串。
 - 画像字段与抽取（当前实现）：场合是 `occasion` 规范码 + `occasion_text` 用户原文的双字段（枚举外的「谢师宴」等也保留，`missing_labels` 任一个有值即算齐）；`gift_goal` 是自由文本。`extract_profile` 规则抽取与 `extract_profile_with_llm` 叠加；LLM 返回未知枚举只忽略该值（场合原文转存 `occasion_text`），不再整包丢弃。`reconcile_profile` 在 LLM 合并、发消息、生成推荐、读取会话时从 `profile_fields` 的线索回填缺失的 profile 字段（relation / occasion / budget / name / gift_goal）；读到时如果缺项其实已齐，旧会话会被视作 `ready`。
 - 普通对话 `POST /api/conversations/{id}/messages`：LLM / 规则抽取画像 → 缺 `给谁/什么日子/预算/送礼目的` 就追问 → 齐了就返回 `stage: "ready"` 和「生成礼物推荐」按钮，**绝不自动生成推荐**。
-- 用户确认后 `POST /api/conversations/{id}/recommendations`：`build_search_queries` 按关系/场合/预算/目的组 2–3 个搜索词 → `app/integrations/web_search.py` 的 Firecrawl v2 免密搜索（失败抛 `WebSearchError`，SSE 返回 error）→ `web_coach.generate_web_coach` 让模型只引用 `<web_results>` 的 `source_url` → `validate_web_coach` 校验 3–5 条、来源必须在搜索结果里、`evidence.quote` 原样在 reason 中、前 3 条至少 2 个品类、每品类≤2 → 写 `recommendations`（`source_title/source_url/source_snippet`）和 `conversations.coach`。
+- 用户确认后 `POST /api/conversations/{id}/recommendations`：`build_search_queries` 按关系/场合/预算/目的组 2–3 个搜索词 → `app/integrations/web_search.py` 的 Firecrawl v2 免密搜索（失败抛 `WebSearchError`，SSE 返回 error）→ `web_coach.generate_web_coach` 让模型只引用 `<web_results>` 的 `source_url` → `validate_web_coach` 校验 3–5 条、来源必须在搜索结果里、`evidence.quote` 在 reason 中且逐字出自用户消息、价格在预算区间、不与禁忌/已有物品冲突、前 3 条至少 2 个品类、每品类≤2；不合规把原因回填给模型重试（3 次）→ `source_check.verify_drafts` 并发抓取来源页，按名称/价格/在售线索写入 `evidence.verification`（来源不可达或不匹配时标「参考方向，未核验价格」）→ 写 `recommendations`（`source_title/source_url/source_snippet`）和 `conversations.coach`。
 - `coach` 六段：`relationship_read`（关系判断）、`what_you_gain`（送礼后可能带来什么）、`how_to_give`（怎么送更得体）、`script`（话术）、`if_not_met`（没达到预期怎么处理关系）、`boundaries`（分寸/合规）。提示词要求不承诺回报、不教行贿或施压。
 - `WebSearch` 相关配置：`FIRECRAWL_API_KEY` 可选（留空走免密额度）、`WEB_SEARCH_TIMEOUT_SECONDS`；不需要第三方搜索 key。
 ### 5.3 模型配置管理（当前实现）
@@ -372,42 +372,29 @@ SSE 事件类型：
 
 ## 7. 评测体系
 
-### 7.1 评测集
+### 7.1 评测集（当前实现）
 
-`evals/scenarios.yaml` 每条：
+`backend/evals/scenarios.json`：5 个带标准答案的场景（女儿成人礼、女友生日已有微单、上司白事、妈妈生日忌香水、老师谢师宴）。每个场景包含 `user_messages`、`profile`、`fields`、`search_results`（含 `page_text`）与 `candidates`（`expect: accept|reject` + 推荐内容），覆盖预算越界、禁忌/已有冲突、非逐字引文、价格未知、来源不支持等正反例。
 
-```yaml
-- id: partner-birthday-001
-  user_story: "女朋友下周生日，预算 500 以内，她喜欢摄影但一直没买三脚架…"
-  expected:
-    relation: partner
-    occasion: birthday
-    budget_max: 500
-    must_avoid: ["已经有的相机"]
-    should_have_tags: ["photography"]
-  turns: []  # 可选的模拟对话
-```
+### 7.2 指标与门槛（当前实现）
 
-### 7.2 指标
+`backend/evals/run_eval.py` 对每个候选调用与线上相同的 `check_recommendation` 和 `check_source`，只对通过硬约束的“已交付”推荐统计：
 
-| 指标 | 方法 | 目标 |
-|---|---|---|
-| 画像抽取准确率 | 字段级对比 expected | ≥ 90% |
-| 约束满足率 | 预算 / 关系 / 场合 规则校验 | 100% |
-| 推荐相关性 | LLM-as-judge 1–5 | ≥ 4.0 |
-| 理由有据率 | grounding 校验 | ≥ 95% |
-| 避雷率 | 不出现 must_avoid | 100% |
-| 多样性 | 不同品类数 / 推荐数 | ≥ 0.6 |
-| 平均追问轮数 | 计数 | ≤ 3 |
-| 延迟 / token 成本 | trace 统计 | 记录并回归 |
+| 指标 | 当前门槛 |
+|---|---|
+| `budget_compliance_rate` 预算合规率 | = 100% |
+| `taboo_conflict_rate` 禁忌/已有冲突率 | = 0% |
+| `source_support_rate` 来源支持率 | ≥ 90% |
+| `price_hit_rate` 价格命中率 | ≥ 80% |
+| `gold_rejection_recall` 应拒未拒召回 | = 100% |
+| `false_reject_rate` 误拒率 | = 0% |
 
-### 7.3 方法
+当前基线：delivered=13，source_support_rate=0.923，price_hit_rate=0.909，其余门槛均为 100%/0%。`.github/workflows/deploy.yaml` 的 `quality-gate` job 跑后端单元测试 + `evals/run_eval.py`，`build-deploy` 依赖它。
 
-- 确定性检查放 pytest
-- LLM-as-judge 使用固定 rubric 与固定 judge 模型，记录 judge 版本
-- pairwise 对比不同 prompt / 模型版本
-- 结果存 `evals/results/<date>.json`
-- CI 跑子集
+### 7.3 尚未接入
+
+- LLM-as-judge、pairwise 对比、画像抽取准确率、平均追问轮数、延迟 / token 成本统计。
+- 评测结果落盘（`evals/results/<date>.json`）与历史回归对比。
 
 ## 8. 可观测性与成本
 

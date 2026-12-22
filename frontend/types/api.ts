@@ -21,6 +21,13 @@ export interface Evidence {
   source_id: string;
 }
 
+export interface RecommendationVerification {
+  source_verified: boolean;
+  price_verified: boolean;
+  in_stock: boolean | null;
+  note: string;
+}
+
 export interface Recommendation {
   gift_id: string;
   name: string;
@@ -36,6 +43,7 @@ export interface Recommendation {
     url: string;
     snippet: string;
   } | null;
+  verification?: RecommendationVerification | null;
 }
 
 export interface CoachReport {

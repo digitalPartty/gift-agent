@@ -1,5 +1,5 @@
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import cast
@@ -21,6 +21,7 @@ from app.schemas.chat import (
     ProfileFieldOut,
     RecommendationOut,
     RecommendationSourceOut,
+    RecommendationVerificationOut,
     SessionStage,
 )
 from app.schemas.common import Page
@@ -36,9 +37,11 @@ from app.services.profile import (
     missing_labels,
     next_question,
     reconcile_profile,
+    repair_field_quotes,
     suggestions_for,
 )
 from app.services.recommendation_draft import RecommendationDraft
+from app.services.source_check import verify_drafts
 from app.services.web_coach import (
     WebCoachResult,
     build_search_queries,
@@ -168,6 +171,8 @@ def _recommendation_out(rec: Recommendation) -> RecommendationOut:
             if rec.source_url
             else None
         ),
+        verification=_verification_out(evidence)
+        or RecommendationVerificationOut(note="参考方向，未核验价格"),
     )
 
 
@@ -179,7 +184,10 @@ def _draft_out(draft: RecommendationDraft) -> RecommendationOut:
         price=draft.price,
         match_score=draft.match_score,
         reason=draft.reason,
-        evidence=EvidenceOut(**draft.evidence),
+        evidence=EvidenceOut(
+            phrase=str(draft.evidence.get("phrase", "")),
+            source_id=str(draft.evidence.get("source_id", "")),
+        ),
         caution=draft.caution,
         tags=list(draft.tags),
         source=(
@@ -191,7 +199,18 @@ def _draft_out(draft: RecommendationDraft) -> RecommendationOut:
             if draft.source_url
             else None
         ),
+        verification=_verification_out(draft.evidence),
     )
+
+
+def _verification_out(evidence: Mapping[str, object]) -> RecommendationVerificationOut | None:
+    raw = evidence.get("verification")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return RecommendationVerificationOut.model_validate(raw)
+    except ValueError:
+        return None
 
 
 def _message_out(message: Message) -> ChatMessageOut:
@@ -234,6 +253,9 @@ def _detail_from(
 ) -> ConversationDetail:
     stage = _stage(conversation.stage)
     fields = _fields_from_conversation(conversation)
+    fields = repair_field_quotes(
+        fields, [message.content for message in messages if message.role == "user"]
+    )
     profile = reconcile_profile(ProfileData.from_dict(conversation.profile), fields)
     missing = list(conversation.missing)
     suggestions = list(conversation.suggestions)
@@ -535,6 +557,15 @@ async def generate_recommendations(
 
     profile = ProfileData.from_dict(conversation.profile)
     fields = _fields_from_conversation(conversation)
+    user_texts = list(
+        await session.scalars(
+            select(Message.content)
+            .where(Message.conversation_id == conversation_id, Message.role == "user")
+            .order_by(Message.created_at)
+        )
+    )
+    fields = repair_field_quotes(fields, user_texts)
+    conversation.profile_fields = [field.to_dict() for field in fields]
     profile = reconcile_profile(profile, fields)
     conversation.profile = profile.to_dict()
     missing = missing_labels(profile)
@@ -557,22 +588,25 @@ async def generate_recommendations(
     report("search", "done", f"已找到 {len(results)} 条参考来源")
     report("compose", "running", "正在撰写送礼教练策略与礼物方向…")
     outcome: WebCoachResult | None = await generate_web_coach(
-        client, profile=profile, fields=fields, results=results, on_progress=on_progress
+        client,
+        profile=profile,
+        fields=fields,
+        results=results,
+        user_texts=user_texts,
+        on_progress=on_progress,
     )
     if outcome is None:
         raise InvalidInputError("模型返回的推荐格式不合规，请再点一次生成")
     report("compose", "done", "教练策略与礼物方向已写好")
-    report("verify", "running", "正在核对每条推荐的出处与原话…")
+    report("verify", "running", "正在核对预算、禁忌、原话，并抓取来源页核验名称与价格…")
+    drafts = await verify_drafts(outcome.drafts)
 
     now = utcnow()
     await session.execute(
         delete(Recommendation).where(Recommendation.conversation_id == conversation_id)
     )
     session.add_all(
-        [
-            _draft_to_model(draft, conversation_id, position)
-            for position, draft in enumerate(outcome.drafts)
-        ]
+        [_draft_to_model(draft, conversation_id, position) for position, draft in enumerate(drafts)]
     )
     assistant_message = Message(
         conversation_id=conversation_id, role="agent", content=outcome.reply, created_at=now
@@ -585,9 +619,9 @@ async def generate_recommendations(
     conversation.missing = []
     conversation.updated_at = now
     await session.commit()
-    report("verify", "done", f"已核对 {len(outcome.drafts)} 条推荐，出处和原话都能对上")
+    report("verify", "done", f"已校验 {len(drafts)} 条推荐的预算、禁忌与原话，并完成来源页核验")
 
-    recs = [_draft_out(draft) for draft in outcome.drafts]
+    recs = [_draft_out(draft) for draft in drafts]
     brief = _build_brief(profile, fields, recs, "done", [], coach=outcome.coach)
     return GenerationResult(
         assistant_message=_message_out(assistant_message),
