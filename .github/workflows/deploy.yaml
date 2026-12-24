@@ -22,7 +22,7 @@ jobs:
         run: uv sync --frozen
       - name: Backend unit tests
         working-directory: backend
-        run: uv run pytest --ignore=tests/integration
+        run: uv run pytest -m "not integration"
       - name: Recommendation accuracy gate
         working-directory: backend
         run: uv run python evals/run_eval.py
