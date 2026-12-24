@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  PowerOff,
   RefreshCw,
   Search,
   Trash2,
@@ -116,19 +117,24 @@ export function ModelSettingsPanel({ token, onUnauthorized }: ModelSettingsPanel
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const activate = async (provider: LlmProvider) => {
+  const toggleActive = async (provider: LlmProvider) => {
     if (pendingId) return;
+    const nextActive = !provider.is_active;
     setPendingId(provider.id);
     setActionError(null);
     try {
-      await activateAdminLlmProvider(token, provider.id);
+      if (nextActive) {
+        await activateAdminLlmProvider(token, provider.id);
+      } else {
+        await updateAdminLlmProvider(token, provider.id, { is_active: false });
+      }
       reload();
-    } catch (activateError) {
-      if (isUnauthorized(activateError)) {
+    } catch (toggleError) {
+      if (isUnauthorized(toggleError)) {
         onUnauthorized();
         return;
       }
-      setActionError(describeError(activateError));
+      setActionError(describeError(toggleError));
     } finally {
       setPendingId(null);
     }
@@ -165,7 +171,8 @@ export function ModelSettingsPanel({ token, onUnauthorized }: ModelSettingsPanel
             模型设置
           </h1>
           <p className="mt-2 max-w-[680px] text-[13px] leading-relaxed text-fg2">
-            添加 OpenAI 兼容的模型提供商。模型只从预组装提示词里的候选清单中选礼物，
+            添加 OpenAI 兼容的模型提供商，并设置哪些模型平台可用。可同时启用多个，
+            获得平台模型授权的用户可以在前台选用；模型只从预组装提示词里的候选清单中选礼物，
             不自由生成商品。保存后下一次请求立即生效，无需重启。
           </p>
         </div>
@@ -193,14 +200,14 @@ export function ModelSettingsPanel({ token, onUnauthorized }: ModelSettingsPanel
           </span>
           <div>
             <p className="text-[13px] font-semibold text-fg">
-              {status?.enabled ? "大模型推荐已启用" : "未启用大模型，当前使用规则回退"}
+              {status?.enabled ? "平台模型服务可用" : "尚未配置平台可用模型"}
             </p>
             <p className="mt-0.5 text-[12px] leading-relaxed text-fg3">
               {status?.enabled
                 ? `${status.display_name ?? status.provider_id ?? "已配置"} · ${
                     status.model ?? ""
-                  }${status.source === "environment" ? "（来自 .env 后备配置）" : "（后台当前配置）"}`
-                : "添加并激活一个模型提供商后，画像抽取、追问和推荐会走大模型。"}
+                  }${status.source === "environment" ? "（来自 .env 后备配置）" : "（平台可用模型之一）"}`
+                : "添加模型提供商并设为平台可用后，获得授权的用户即可选用；可同时启用多个。"}
             </p>
           </div>
         </div>
@@ -263,7 +270,7 @@ export function ModelSettingsPanel({ token, onUnauthorized }: ModelSettingsPanel
           <p className="text-[15px] font-semibold tracking-[-0.01em] text-fg">还没有模型提供商</p>
           <p className="mx-auto mt-1.5 max-w-[460px] text-[13px] leading-relaxed text-fg3">
             点右上角「添加模型提供商」，选第三方预设或自定义模型
-            API。没有配置时系统继续使用规则版推荐。
+            API。添加后可设为平台可用，支持同时启用多个。
           </p>
         </div>
       ) : (
@@ -277,12 +284,20 @@ export function ModelSettingsPanel({ token, onUnauthorized }: ModelSettingsPanel
                     {provider.display_name}
                   </h2>
                 </div>
-                {provider.is_active && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--green-soft)] px-2.5 py-1 text-[11px] font-semibold text-green">
+                <span
+                  className={
+                    provider.is_active
+                      ? "inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--green-soft)] px-2.5 py-1 text-[11px] font-semibold text-green"
+                      : "glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-fg2"
+                  }
+                >
+                  {provider.is_active ? (
                     <Check className="size-3.5" strokeWidth={2.2} aria-hidden="true" />
-                    当前使用
-                  </span>
-                )}
+                  ) : (
+                    <PowerOff className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
+                  )}
+                  {provider.is_active ? "平台可用" : "平台停用"}
+                </span>
               </div>
 
               <dl className="mt-3 space-y-1.5 text-[12px] leading-relaxed">
@@ -324,25 +339,34 @@ export function ModelSettingsPanel({ token, onUnauthorized }: ModelSettingsPanel
               </ul>
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                {!provider.is_active && (
-                  <button
-                    type="button"
-                    onClick={() => void activate(provider)}
-                    disabled={pendingId === provider.id}
-                    className="pressable glass-pill inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium text-fg2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
-                  >
-                    {pendingId === provider.id ? (
-                      <LoaderCircle
-                        className="size-3.5 animate-spin motion-reduce:animate-none"
-                        strokeWidth={2}
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Zap className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
-                    )}
-                    设为当前使用
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => void toggleActive(provider)}
+                  disabled={pendingId === provider.id}
+                  aria-label={
+                    provider.is_active
+                      ? `停用平台 ${provider.display_name}`
+                      : `设为平台可用 ${provider.display_name}`
+                  }
+                  className={
+                    provider.is_active
+                      ? "pressable glass-pill inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium text-fg2 hover:text-warn focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+                      : "pressable glass-pill inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium text-fg2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+                  }
+                >
+                  {pendingId === provider.id ? (
+                    <LoaderCircle
+                      className="size-3.5 animate-spin motion-reduce:animate-none"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  ) : provider.is_active ? (
+                    <PowerOff className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
+                  ) : (
+                    <Zap className="size-3.5" strokeWidth={1.9} aria-hidden="true" />
+                  )}
+                  {provider.is_active ? "停用平台" : "设为平台可用"}
+                </button>
                 <button
                   type="button"
                   onClick={() => setDialogState({ provider })}
@@ -374,6 +398,7 @@ export function ModelSettingsPanel({ token, onUnauthorized }: ModelSettingsPanel
           token={token}
           provider={dialogState.provider}
           onClose={() => setDialogState(undefined)}
+          onUnauthorized={onUnauthorized}
           onSaved={() => {
             setDialogState(undefined);
             reload();
@@ -388,10 +413,17 @@ interface LlmProviderDialogProps {
   token: string;
   provider: LlmProvider | null;
   onClose: () => void;
+  onUnauthorized: () => void;
   onSaved: () => void;
 }
 
-function LlmProviderDialog({ token, provider, onClose, onSaved }: LlmProviderDialogProps) {
+function LlmProviderDialog({
+  token,
+  provider,
+  onClose,
+  onUnauthorized,
+  onSaved,
+}: LlmProviderDialogProps) {
   const [preset, setPreset] = useState("custom");
   const [providerId, setProviderId] = useState(provider?.provider_id ?? "");
   const [displayName, setDisplayName] = useState(provider?.display_name ?? "");
@@ -461,6 +493,10 @@ function LlmProviderDialog({ token, provider, onClose, onSaved }: LlmProviderDia
       setProbeQuery("");
     } catch (probeFailure) {
       setProbeItems(null);
+      if (isUnauthorized(probeFailure)) {
+        onUnauthorized();
+        return;
+      }
       setProbeError(describeError(probeFailure));
     } finally {
       setProbing(false);
@@ -507,6 +543,10 @@ function LlmProviderDialog({ token, provider, onClose, onSaved }: LlmProviderDia
       }
       onSaved();
     } catch (saveError) {
+      if (isUnauthorized(saveError)) {
+        onUnauthorized();
+        return;
+      }
       setError(describeError(saveError));
     } finally {
       setSaving(false);
@@ -698,8 +738,8 @@ function LlmProviderDialog({ token, provider, onClose, onSaved }: LlmProviderDia
               </div>
             )}
             <p className="mt-1.5 text-[11.5px] leading-relaxed text-fg3">
-              密钥只写：保存后页面只拿到脱敏预览，不会返明文。
-              {provider ? "留空保持不变，或填新值替换。" : ""}
+              密钥只写：保存后页面只拿到脱敏预览，不会返回明文。
+              {provider ? "点击「更换 API 密钥」可填写新值替换。" : ""}
             </p>
           </div>
 

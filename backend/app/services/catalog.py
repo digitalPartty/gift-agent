@@ -113,11 +113,14 @@ async def delete_gift(session: AsyncSession, gift_id: UUID) -> None:
 async def list_recipients(
     session: AsyncSession,
     *,
+    user_id: UUID | None = None,
     limit: int = 20,
     offset: int = 0,
     query: str | None = None,
 ) -> Page[RecipientOut]:
     filters = []
+    if user_id is not None:
+        filters.append(Recipient.user_id == user_id)
     if query:
         filters.append(Recipient.name.ilike(f"%{query.strip()}%"))
     items, total = await _paginate(
@@ -136,15 +139,22 @@ async def list_recipients(
     )
 
 
-async def get_recipient(session: AsyncSession, recipient_id: UUID) -> Recipient:
-    recipient = await session.get(Recipient, recipient_id)
+async def get_recipient(
+    session: AsyncSession, recipient_id: UUID, user_id: UUID | None = None
+) -> Recipient:
+    filters = [Recipient.id == recipient_id]
+    if user_id is not None:
+        filters.append(Recipient.user_id == user_id)
+    recipient = await session.scalar(select(Recipient).where(*filters))
     if recipient is None:
         raise NotFoundError("recipient not found")
     return recipient
 
 
-async def create_recipient(session: AsyncSession, payload: RecipientCreate) -> Recipient:
-    recipient = Recipient(**payload.model_dump())
+async def create_recipient(
+    session: AsyncSession, payload: RecipientCreate, user_id: UUID
+) -> Recipient:
+    recipient = Recipient(user_id=user_id, **payload.model_dump())
     session.add(recipient)
     await session.commit()
     await session.refresh(recipient)
@@ -152,12 +162,23 @@ async def create_recipient(session: AsyncSession, payload: RecipientCreate) -> R
 
 
 async def update_recipient(
-    session: AsyncSession, recipient_id: UUID, payload: RecipientUpdate
+    session: AsyncSession,
+    recipient_id: UUID,
+    payload: RecipientUpdate,
+    user_id: UUID | None = None,
 ) -> Recipient:
-    recipient = await get_recipient(session, recipient_id)
+    recipient = await get_recipient(session, recipient_id, user_id=user_id)
     for key, value in payload.model_dump(exclude_unset=True).items():
         setattr(recipient, key, value)
     recipient.updated_at = utcnow()
     await session.commit()
     await session.refresh(recipient)
     return recipient
+
+
+async def delete_recipient(
+    session: AsyncSession, recipient_id: UUID, user_id: UUID | None = None
+) -> None:
+    recipient = await get_recipient(session, recipient_id, user_id=user_id)
+    await session.delete(recipient)
+    await session.commit()

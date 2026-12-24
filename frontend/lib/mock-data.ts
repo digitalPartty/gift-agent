@@ -40,6 +40,7 @@ export const DEMO_FIELDS: ProfileField[] = [
 
 export const DEMO_RECOMMENDATIONS: Recommendation[] = [
   {
+    id: "rec-tripod-carbon",
     gift_id: "g-tripod-carbon",
     name: "碳纤维旅行三脚架",
     category: "摄影器材",
@@ -52,6 +53,7 @@ export const DEMO_RECOMMENDATIONS: Recommendation[] = [
     tags: ["摄影", "实用", "预算内"],
   },
   {
+    id: "rec-strap-leather",
     gift_id: "g-strap-leather",
     name: "手工植鞣革相机背带",
     category: "摄影配件",
@@ -64,6 +66,7 @@ export const DEMO_RECOMMENDATIONS: Recommendation[] = [
     tags: ["手作", "日常", "预算内"],
   },
   {
+    id: "rec-film-starter",
     gift_id: "g-film-starter",
     name: "胶片相机入门套装",
     category: "体验",

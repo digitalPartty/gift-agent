@@ -7,11 +7,12 @@ from typing import Any
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import User
 from app.integrations.web_search import WebSearchError
 from app.schemas.chat import DoneEvent, ErrorEvent, ProgressEvent, StageEvent, TokenEvent
 from app.services import conversation as conversation_service
 from app.services.conversation import TurnResult
-from app.services.errors import InvalidInputError, NotFoundError
+from app.services.errors import ConfigurationError, InvalidInputError, NotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -67,11 +68,13 @@ async def stream_turn(
 
 
 async def stream_generation(
-    request: Request, session: AsyncSession, conversation_id: Any
+    request: Request, session: AsyncSession, conversation_id: Any, user: User
 ) -> AsyncIterator[str]:
     """SSE for the explicit "生成礼物推荐" step: web search + coach + recommendations."""
     try:
-        detail = await conversation_service.get_conversation(session, conversation_id)
+        detail = await conversation_service.get_conversation(
+            session, conversation_id, user_id=user.id
+        )
         pre_brief = detail.brief.model_copy(
             update={"stage": "generating", "progress": "正在联网搜索并整理送礼策略…"}
         )
@@ -86,7 +89,7 @@ async def stream_generation(
 
         task = asyncio.create_task(
             conversation_service.generate_recommendations(
-                session, conversation_id, on_progress=on_progress
+                session, conversation_id, user, on_progress=on_progress
             )
         )
         try:
@@ -117,7 +120,7 @@ async def stream_generation(
                 suggestions=[],
             ).model_dump(mode="json"),
         )
-    except (InvalidInputError, WebSearchError, NotFoundError) as exc:
+    except (ConfigurationError, InvalidInputError, WebSearchError, NotFoundError) as exc:
         yield sse_event("error", ErrorEvent(detail=str(exc)).model_dump(mode="json"))
     except Exception:
         logger.exception("failed while generating recommendations")

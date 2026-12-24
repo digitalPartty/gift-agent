@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 SessionStage = Literal["empty", "interview", "ready", "generating", "done"]
 ChatRole = Literal["agent", "user"]
@@ -43,6 +43,8 @@ class CoachOut(BaseModel):
 
 
 class RecommendationOut(BaseModel):
+    id: UUID
+    favorite_id: UUID | None = None
     gift_id: UUID
     name: str
     category: str
@@ -102,6 +104,19 @@ class ConversationDetail(BaseModel):
 
 class ConversationCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
+    recipient_id: UUID | None = None
+
+
+class ConversationUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("标题不能为空")
+        return cleaned
 
 
 class MessageCreate(BaseModel):

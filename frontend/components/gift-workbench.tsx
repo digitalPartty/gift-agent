@@ -11,8 +11,18 @@ import { cn } from "@/lib/utils";
 type MobileTab = "chat" | "brief";
 
 export function GiftWorkbench() {
-  const { session, sendMessage, generateRecommendations, cancelGeneration, reset } =
-    useGiftSession();
+  const {
+    session,
+    sendMessage,
+    generateRecommendations,
+    cancelGeneration,
+    reset,
+    readiness,
+    readinessLoading,
+    readinessError,
+    refreshReadiness,
+    toggleRecommendationFavorite,
+  } = useGiftSession();
   const [mobileTab, setMobileTab] = useState<MobileTab>("chat");
   const [sessionKey, setSessionKey] = useState(0);
   const previousStage = useRef(session.brief.stage);
@@ -92,7 +102,16 @@ export function GiftWorkbench() {
               mobileTab === "chat" ? "flex" : "hidden",
             )}
           >
-            <ChatPanel session={session} onSend={sendMessage} />
+            <ChatPanel
+              session={session}
+              onSend={sendMessage}
+              chatReady={readiness?.chat_ready ?? false}
+              readinessLoading={readinessLoading}
+              readinessError={readinessError}
+              onRefreshReadiness={() => {
+                void refreshReadiness();
+              }}
+            />
           </section>
           <section
             id="panel-brief"
@@ -109,6 +128,11 @@ export function GiftWorkbench() {
               onGenerate={generateRecommendations}
               generationProgress={session.generationProgress}
               onCancelGeneration={cancelGeneration}
+              readiness={readiness}
+              readinessLoading={readinessLoading}
+              readinessError={readinessError}
+              isTyping={session.isTyping}
+              onToggleFavorite={toggleRecommendationFavorite}
             />
           </section>
         </main>

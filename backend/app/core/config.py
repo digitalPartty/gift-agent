@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://gift_app:gift_app@127.0.0.1:15432/gift_agent"
     admin_api_key: str = ""
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    app_secret_key: str = "gift-agent-dev-secret-change-me"
+    session_cookie_name: str = "gift_session"
+    session_expire_days: int = 30
+    cookie_secure: bool = False
+    cookie_samesite: str = "lax"
+    frontend_url: str = "http://localhost:3000"
+    email_dev_mode: bool = True
+    owner_email: str = "owner@gift-agent.local"
+    owner_password: str = ""
     api_title: str = "Gift Agent API"
     api_version: str = "0.1.0"
     sse_token_delay_seconds: float = 0.02

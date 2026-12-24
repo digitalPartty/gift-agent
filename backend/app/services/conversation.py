@@ -2,7 +2,7 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, delete, func, select
@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
-from app.db.models import Conversation, Message, Recipient, Recommendation, utcnow
+from app.db.models import Conversation, Message, Recipient, Recommendation, User, utcnow
 from app.schemas.chat import (
     ChatMessageOut,
     CoachOut,
@@ -25,9 +25,10 @@ from app.schemas.chat import (
     SessionStage,
 )
 from app.schemas.common import Page
-from app.services.errors import InvalidInputError, NotFoundError
+from app.services.errors import ConfigurationError, InvalidInputError, NotFoundError
+from app.services.favorites import favorite_ids_for
 from app.services.llm_flow import extract_profile_with_llm, interview_with_llm
-from app.services.llm_providers import build_client_for_runtime, resolve_llm_runtime
+from app.services.llm_providers import build_client_for_runtime
 from app.services.profile import (
     RELATION_LABELS,
     ProfileData,
@@ -36,11 +37,13 @@ from app.services.profile import (
     merge_profile_fields,
     missing_labels,
     next_question,
+    profile_fields_from_data,
     reconcile_profile,
     repair_field_quotes,
     suggestions_for,
 )
 from app.services.recommendation_draft import RecommendationDraft
+from app.services.resources import resolve_user_llm_runtime, resolve_user_search_runtime
 from app.services.source_check import verify_drafts
 from app.services.web_coach import (
     WebCoachResult,
@@ -147,9 +150,11 @@ def _build_brief(
     )
 
 
-def _recommendation_out(rec: Recommendation) -> RecommendationOut:
+def _recommendation_out(rec: Recommendation, favorite_id: UUID | None = None) -> RecommendationOut:
     evidence = rec.evidence if isinstance(rec.evidence, dict) else {}
     return RecommendationOut(
+        id=rec.id,
+        favorite_id=favorite_id,
         gift_id=rec.gift_id,
         name=rec.gift_name,
         category=rec.category,
@@ -176,33 +181,6 @@ def _recommendation_out(rec: Recommendation) -> RecommendationOut:
     )
 
 
-def _draft_out(draft: RecommendationDraft) -> RecommendationOut:
-    return RecommendationOut(
-        gift_id=draft.gift_id,
-        name=draft.name,
-        category=draft.category,
-        price=draft.price,
-        match_score=draft.match_score,
-        reason=draft.reason,
-        evidence=EvidenceOut(
-            phrase=str(draft.evidence.get("phrase", "")),
-            source_id=str(draft.evidence.get("source_id", "")),
-        ),
-        caution=draft.caution,
-        tags=list(draft.tags),
-        source=(
-            RecommendationSourceOut(
-                title=draft.source_title or "",
-                url=draft.source_url or "",
-                snippet=draft.source_snippet or "",
-            )
-            if draft.source_url
-            else None
-        ),
-        verification=_verification_out(draft.evidence),
-    )
-
-
 def _verification_out(evidence: Mapping[str, object]) -> RecommendationVerificationOut | None:
     raw = evidence.get("verification")
     if not isinstance(raw, dict):
@@ -223,9 +201,11 @@ def _message_out(message: Message) -> ChatMessageOut:
     )
 
 
-def _fields_from_conversation(conversation: Conversation) -> list[ProfileFieldData]:
+def _fields_from_raw(raw_fields: object) -> list[ProfileFieldData]:
     fields: list[ProfileFieldData] = []
-    for raw in conversation.profile_fields:
+    if not isinstance(raw_fields, list):
+        return fields
+    for raw in raw_fields:
         if not isinstance(raw, dict):
             continue
         field_id = raw.get("id")
@@ -235,6 +215,19 @@ def _fields_from_conversation(conversation: Conversation) -> list[ProfileFieldDa
         if all(isinstance(part, str) for part in (field_id, label, value, quote)):
             fields.append(ProfileFieldData(str(field_id), str(label), str(value), str(quote)))
     return fields
+
+
+def _fields_from_conversation(conversation: Conversation) -> list[ProfileFieldData]:
+    return _fields_from_raw(conversation.profile_fields)
+
+
+def _recipient_profile(recipient: Recipient) -> dict[str, Any]:
+    data: dict[str, Any] = dict(recipient.profile) if isinstance(recipient.profile, dict) else {}
+    if recipient.name and not data.get("recipient_name"):
+        data["recipient_name"] = recipient.name
+    if recipient.relation and not data.get("relation"):
+        data["relation"] = recipient.relation
+    return data
 
 
 def _coach_out(value: object) -> CoachOut | None:
@@ -250,6 +243,7 @@ def _detail_from(
     conversation: Conversation,
     messages: list[Message],
     recommendations: list[Recommendation],
+    favorites: Mapping[UUID, UUID] | None = None,
 ) -> ConversationDetail:
     stage = _stage(conversation.stage)
     fields = _fields_from_conversation(conversation)
@@ -264,7 +258,8 @@ def _detail_from(
         if not missing:
             stage = "ready"
             suggestions = [CONFIRM_SUGGESTION]
-    recs = [_recommendation_out(rec) for rec in recommendations]
+    favorite_ids = favorites or {}
+    recs = [_recommendation_out(rec, favorite_ids.get(rec.id)) for rec in recommendations]
     brief = _build_brief(
         profile,
         fields,
@@ -309,16 +304,50 @@ def _summary_from(conversation: Conversation) -> ConversationSummary:
 
 
 async def create_conversation(
-    session: AsyncSession, title: str | None = None
+    session: AsyncSession,
+    user_id: UUID,
+    title: str | None = None,
+    recipient_id: UUID | None = None,
 ) -> ConversationDetail:
+    recipient: Recipient | None = None
+    if recipient_id is not None:
+        recipient = await session.scalar(
+            select(Recipient).where(Recipient.id == recipient_id, Recipient.user_id == user_id)
+        )
+        if recipient is None:
+            raise NotFoundError("recipient not found")
+
+    profile = ProfileData()
+    fields: list[ProfileFieldData] = []
+    if recipient is not None:
+        saved_profile = _recipient_profile(recipient)
+        profile = ProfileData.from_dict(saved_profile)
+        fields = _fields_from_raw(profile_fields_from_data(saved_profile))
+        profile = reconcile_profile(profile, fields)
+
+    if fields:
+        missing = missing_labels(profile)
+        if missing:
+            stage: SessionStage = "interview"
+            suggestions = suggestions_for(profile, missing)
+        else:
+            stage = "ready"
+            suggestions = [CONFIRM_SUGGESTION]
+    else:
+        missing = list(EMPTY_MISSING)
+        stage = "empty"
+        suggestions = []
+
     conversation = Conversation(
+        user_id=user_id,
         title=(title or "").strip() or "新对话",
-        stage="empty",
-        profile={},
-        profile_fields=[],
-        missing=list(EMPTY_MISSING),
-        suggestions=[],
+        stage=stage,
+        profile=profile.to_dict() if fields else {},
+        profile_fields=[field.to_dict() for field in fields],
+        missing=missing,
+        suggestions=suggestions,
         coach={},
+        recipient_id=recipient.id if recipient is not None else None,
     )
     greeting = Message(role="agent", content=GREETING, created_at=utcnow())
     conversation.messages.append(greeting)
@@ -332,12 +361,15 @@ async def create_conversation(
 async def list_conversations(
     session: AsyncSession,
     *,
+    user_id: UUID | None = None,
     limit: int = 20,
     offset: int = 0,
     query: str | None = None,
     stage: str | None = None,
 ) -> Page[ConversationSummary]:
     filters: list[ColumnElement[bool]] = []
+    if user_id is not None:
+        filters.append(Conversation.user_id == user_id)
     if query:
         filters.append(Conversation.title.ilike(f"%{query.strip()}%"))
     if stage:
@@ -364,10 +396,15 @@ async def list_conversations(
     )
 
 
-async def get_conversation(session: AsyncSession, conversation_id: UUID) -> ConversationDetail:
+async def get_conversation(
+    session: AsyncSession, conversation_id: UUID, user_id: UUID | None = None
+) -> ConversationDetail:
+    filters: list[ColumnElement[bool]] = [Conversation.id == conversation_id]
+    if user_id is not None:
+        filters.append(Conversation.user_id == user_id)
     stmt = (
         select(Conversation)
-        .where(Conversation.id == conversation_id)
+        .where(*filters)
         .options(
             selectinload(Conversation.messages),
             selectinload(Conversation.recommendations),
@@ -377,15 +414,57 @@ async def get_conversation(session: AsyncSession, conversation_id: UUID) -> Conv
     conversation = await session.scalar(stmt)
     if conversation is None:
         raise NotFoundError("conversation not found")
-    return _detail_from(conversation, conversation.messages, conversation.recommendations)
+    favorites: dict[UUID, UUID] = {}
+    if user_id is not None and conversation.recommendations:
+        favorites = await favorite_ids_for(
+            session,
+            user_id=user_id,
+            recommendation_ids=[rec.id for rec in conversation.recommendations],
+        )
+    return _detail_from(
+        conversation, conversation.messages, conversation.recommendations, favorites
+    )
 
 
-async def delete_conversation(session: AsyncSession, conversation_id: UUID) -> None:
-    conversation = await session.get(Conversation, conversation_id)
+async def delete_conversation(
+    session: AsyncSession, conversation_id: UUID, user_id: UUID | None = None
+) -> None:
+    filters: list[ColumnElement[bool]] = [Conversation.id == conversation_id]
+    if user_id is not None:
+        filters.append(Conversation.user_id == user_id)
+    conversation = await session.scalar(select(Conversation).where(*filters))
     if conversation is None:
         raise NotFoundError("conversation not found")
     await session.delete(conversation)
     await session.commit()
+
+
+async def update_conversation_title(
+    session: AsyncSession, conversation_id: UUID, title: str, user_id: UUID | None = None
+) -> ConversationSummary:
+    cleaned = title.strip()
+    if not cleaned:
+        raise InvalidInputError("对话标题不能为空")
+    if len(cleaned) > 200:
+        raise InvalidInputError("对话标题不能超过 200 个字符")
+    filters: list[ColumnElement[bool]] = [Conversation.id == conversation_id]
+    if user_id is not None:
+        filters.append(Conversation.user_id == user_id)
+    conversation = await session.scalar(
+        select(Conversation)
+        .where(*filters)
+        .options(
+            selectinload(Conversation.messages),
+            selectinload(Conversation.recommendations),
+            selectinload(Conversation.recipient),
+        )
+    )
+    if conversation is None:
+        raise NotFoundError("conversation not found")
+    conversation.title = cleaned
+    conversation.updated_at = utcnow()
+    await session.commit()
+    return _summary_from(conversation)
 
 
 async def _upsert_recipient(
@@ -398,13 +477,21 @@ async def _upsert_recipient(
         return
     relation = next((field.value for field in fields if field.id == "relation"), None)
     name = profile.recipient_name or relation or RELATION_LABELS.get(profile.relation or "", "TA")
-    recipient = (
-        await session.get(Recipient, conversation.recipient_id)
-        if conversation.recipient_id
-        else None
-    )
+    recipient = None
+    if conversation.recipient_id is not None:
+        recipient = await session.scalar(
+            select(Recipient).where(
+                Recipient.id == conversation.recipient_id,
+                Recipient.user_id == conversation.user_id,
+            )
+        )
     if recipient is None:
-        recipient = Recipient(name=name, relation=profile.relation, profile=profile.to_dict())
+        recipient = Recipient(
+            user_id=conversation.user_id,
+            name=name,
+            relation=profile.relation,
+            profile=profile.to_dict(),
+        )
         session.add(recipient)
         await session.flush()
     else:
@@ -415,15 +502,28 @@ async def _upsert_recipient(
     conversation.recipient_id = recipient.id
 
 
-async def post_message(session: AsyncSession, conversation_id: UUID, content: str) -> TurnResult:
+async def post_message(
+    session: AsyncSession, conversation_id: UUID, content: str, user: User
+) -> TurnResult:
     conversation = await session.scalar(
-        select(Conversation).where(Conversation.id == conversation_id).with_for_update()
+        select(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.user_id == user.id)
+        .with_for_update()
     )
     if conversation is None:
         raise NotFoundError("conversation not found")
 
+    settings = get_settings()
+    runtime = await resolve_user_llm_runtime(session, settings, user)
+    if runtime is None:
+        raise ConfigurationError("请先在个人中心配置可用的模型")
+
+    previous_fields = _fields_from_conversation(conversation)
+    previous_profile = ProfileData.from_dict(conversation.profile)
+    previous_title = _brief_title(previous_profile, previous_fields)
+
     profile = ProfileData.from_dict(conversation.profile)
-    profile = reconcile_profile(profile, _fields_from_conversation(conversation))
+    profile = reconcile_profile(profile, previous_fields)
     was_ready = conversation.stage == "ready" or (
         conversation.stage == "interview" and not missing_labels(profile)
     )
@@ -431,20 +531,17 @@ async def post_message(session: AsyncSession, conversation_id: UUID, content: st
     profile = extraction.profile
     fields = merge_profile_fields(conversation.profile_fields, extraction.fields)
 
-    settings = get_settings()
-    runtime = await resolve_llm_runtime(session, settings)
-    llm_client = build_client_for_runtime(runtime) if runtime is not None else None
-    llm_extract_model = runtime.extract_model if runtime is not None else None
-    if llm_client is not None:
-        llm_extracted = await extract_profile_with_llm(
-            llm_client,
-            text=content,
-            profile=profile,
-            fields=fields,
-            model=llm_extract_model,
-        )
-        if llm_extracted is not None:
-            profile, fields = llm_extracted
+    llm_client = build_client_for_runtime(runtime)
+    llm_extract_model = runtime.extract_model
+    llm_extracted = await extract_profile_with_llm(
+        llm_client,
+        text=content,
+        profile=profile,
+        fields=fields,
+        model=llm_extract_model,
+    )
+    if llm_extracted is not None:
+        profile, fields = llm_extracted
 
     profile = reconcile_profile(profile, fields)
     missing = missing_labels(profile)
@@ -454,16 +551,15 @@ async def post_message(session: AsyncSession, conversation_id: UUID, content: st
         assistant_content = question or f"还差：{'、'.join(missing)}，简单说说就可以。"
         suggestions = suggestions_for(profile, missing)
         follow_up_count = conversation.follow_up_count + 1
-        if llm_client is not None:
-            generated = await interview_with_llm(
-                llm_client,
-                profile=profile,
-                missing=missing,
-                follow_up_count=follow_up_count,
-                model=llm_extract_model,
-            )
-            if generated is not None:
-                assistant_content, suggestions = generated
+        generated = await interview_with_llm(
+            llm_client,
+            profile=profile,
+            missing=missing,
+            follow_up_count=follow_up_count,
+            model=llm_extract_model,
+        )
+        if generated is not None:
+            assistant_content, suggestions = generated
     else:
         stage = "ready"
         assistant_content = "信息差不多了。要我按这些条件，联网搜礼物方向，并给一份送礼策略吗？"
@@ -499,7 +595,9 @@ async def post_message(session: AsyncSession, conversation_id: UUID, content: st
     conversation.suggestions = suggestions
     conversation.stage = stage
     conversation.follow_up_count = follow_up_count
-    conversation.title = _brief_title(profile, fields)
+    # Keep a user-chosen title; only auto-update the default or previous auto title.
+    if conversation.title in {"新对话", previous_title}:
+        conversation.title = _brief_title(profile, fields)
     conversation.updated_at = now
     await _upsert_recipient(session, conversation, profile, fields)
     await session.commit()
@@ -547,13 +645,24 @@ def _draft_to_model(
 async def generate_recommendations(
     session: AsyncSession,
     conversation_id: UUID,
+    user: User,
     on_progress: Callable[[str, str, str | None], None] | None = None,
 ) -> GenerationResult:
     conversation = await session.scalar(
-        select(Conversation).where(Conversation.id == conversation_id).with_for_update()
+        select(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.user_id == user.id)
+        .with_for_update()
     )
     if conversation is None:
         raise NotFoundError("conversation not found")
+
+    settings = get_settings()
+    runtime = await resolve_user_llm_runtime(session, settings, user)
+    if runtime is None:
+        raise ConfigurationError("请先在个人中心配置可用的模型")
+    search_runtime = await resolve_user_search_runtime(session, settings, user)
+    if search_runtime is None:
+        raise ConfigurationError("请先在个人中心配置可用的搜索")
 
     profile = ProfileData.from_dict(conversation.profile)
     fields = _fields_from_conversation(conversation)
@@ -572,10 +681,6 @@ async def generate_recommendations(
     if missing:
         raise InvalidInputError(f"信息还不够：{'、'.join(missing)}")
 
-    settings = get_settings()
-    runtime = await resolve_llm_runtime(session, settings)
-    if runtime is None:
-        raise InvalidInputError("请先在 /admin → 模型 添加并启用一个模型提供商")
     client = build_client_for_runtime(runtime)
 
     def report(step: str, state: str, detail: str | None = None) -> None:
@@ -584,7 +689,11 @@ async def generate_recommendations(
 
     report("understand", "done", f"已整理 {len(fields)} 条线索，准备联网搜索真实来源")
     report("search", "running", "正在联网搜索真实来源…")
-    results = await gather_search_results(build_search_queries(profile), on_progress=on_progress)
+    results = await gather_search_results(
+        build_search_queries(profile),
+        runtime=search_runtime,
+        on_progress=on_progress,
+    )
     report("search", "done", f"已找到 {len(results)} 条参考来源")
     report("compose", "running", "正在撰写送礼教练策略与礼物方向…")
     outcome: WebCoachResult | None = await generate_web_coach(
@@ -605,9 +714,10 @@ async def generate_recommendations(
     await session.execute(
         delete(Recommendation).where(Recommendation.conversation_id == conversation_id)
     )
-    session.add_all(
-        [_draft_to_model(draft, conversation_id, position) for position, draft in enumerate(drafts)]
-    )
+    models = [
+        _draft_to_model(draft, conversation_id, position) for position, draft in enumerate(drafts)
+    ]
+    session.add_all(models)
     assistant_message = Message(
         conversation_id=conversation_id, role="agent", content=outcome.reply, created_at=now
     )
@@ -618,13 +728,15 @@ async def generate_recommendations(
     conversation.suggestions = []
     conversation.missing = []
     conversation.updated_at = now
+    await session.flush()
+    recs = [_recommendation_out(model) for model in models]
+    assistant_out = _message_out(assistant_message)
     await session.commit()
     report("verify", "done", f"已校验 {len(drafts)} 条推荐的预算、禁忌与原话，并完成来源页核验")
 
-    recs = [_draft_out(draft) for draft in drafts]
     brief = _build_brief(profile, fields, recs, "done", [], coach=outcome.coach)
     return GenerationResult(
-        assistant_message=_message_out(assistant_message),
+        assistant_message=assistant_out,
         brief=brief,
         recommendations=recs,
     )

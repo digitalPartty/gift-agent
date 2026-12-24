@@ -4,10 +4,15 @@ from typing import Any
 import httpx
 import pytest
 
-from app.integrations.web_search import SearchResult, WebSearchError, search_web
+from app.integrations.web_search import SearchResult, SearchRuntime, WebSearchError, search_web
 from app.services.profile import ProfileData, ProfileFieldData
 from app.services.prompts import WEB_COACH_SYSTEM
-from app.services.web_coach import build_search_queries, generate_web_coach, validate_web_coach
+from app.services.web_coach import (
+    build_search_queries,
+    gather_search_results,
+    generate_web_coach,
+    validate_web_coach,
+)
 
 
 def make_results() -> list[SearchResult]:
@@ -267,7 +272,10 @@ async def test_search_web_parses_firecrawl_payload():
             },
         )
 
-    results = await search_web("送领导礼物", limit=2, transport=httpx.MockTransport(handler))
+    runtime = SearchRuntime(provider="firecrawl", api_key="fc-test-key")
+    results = await search_web(
+        "送领导礼物", runtime, limit=2, transport=httpx.MockTransport(handler)
+    )
     assert [result.url for result in results] == [
         "https://example.test/a",
         "https://example.test/b",
@@ -282,28 +290,50 @@ async def test_search_web_turns_http_error_into_search_error():
     def handler(_: httpx.Request) -> httpx.Response:
         return httpx.Response(429)
 
+    runtime = SearchRuntime(provider="firecrawl", api_key="fc-test-key")
     with pytest.raises(WebSearchError):
-        await search_web("x", transport=httpx.MockTransport(handler))
+        await search_web("x", runtime, transport=httpx.MockTransport(handler))
 
 
 @pytest.mark.asyncio
-async def test_search_web_falls_back_to_keenable_when_firecrawl_fails():
-    def handler(request: httpx.Request) -> httpx.Response:
-        if "firecrawl" in str(request.url):
-            return httpx.Response(429)
-        return httpx.Response(
-            200,
-            json={
-                "results": [
-                    {
-                        "title": "生日礼物推荐",
-                        "url": "https://example.test/x",
-                        "snippet": "实用的生日礼物清单",
-                    }
-                ]
-            },
-        )
+async def test_search_web_does_not_fall_back_when_provider_fails():
+    calls: list[str] = []
 
-    results = await search_web("生日礼物", limit=3, transport=httpx.MockTransport(handler))
-    assert [result.url for result in results] == ["https://example.test/x"]
-    assert results[0].title == "生日礼物推荐"
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(429)
+
+    runtime = SearchRuntime(provider="firecrawl", api_key="fc-test-key")
+    with pytest.raises(WebSearchError):
+        await search_web("生日礼物", runtime, limit=3, transport=httpx.MockTransport(handler))
+    assert calls == ["https://api.firecrawl.dev/v2/search"]
+
+
+@pytest.mark.asyncio
+async def test_gather_search_results_passes_runtime_to_search_web(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import web_coach
+
+    seen: list[tuple[str, SearchRuntime, int]] = []
+
+    async def fake_search(
+        query: str,
+        runtime: SearchRuntime,
+        *,
+        limit: int = 6,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> list[SearchResult]:
+        seen.append((query, runtime, limit))
+        return [SearchResult("结果", "https://example.test/result", "摘要")]
+
+    monkeypatch.setattr(web_coach, "search_web", fake_search)
+    runtime = SearchRuntime(provider="tavily", api_key="tv-test-key", timeout_seconds=12)
+    results = await gather_search_results(
+        ["生日礼物"],
+        runtime=runtime,
+        per_query_limit=3,
+        max_total=5,
+    )
+    assert [result.url for result in results] == ["https://example.test/result"]
+    assert seen == [("生日礼物", runtime, 3)]

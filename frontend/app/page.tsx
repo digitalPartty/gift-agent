@@ -1,5 +1,12 @@
+"use client";
+
+import { AuthGuard } from "@/components/auth/auth-guard";
 import { GiftWorkbench } from "@/components/gift-workbench";
 
 export default function Home() {
-  return <GiftWorkbench />;
+  return (
+    <AuthGuard>
+      <GiftWorkbench />
+    </AuthGuard>
+  );
 }

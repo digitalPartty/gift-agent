@@ -78,7 +78,7 @@ async def probe_models(
     api_key = payload.api_key.strip()
     if not api_key and payload.provider_id is not None:
         stored = await provider_service.get_provider(session, payload.provider_id)
-        api_key = stored.api_key
+        api_key = provider_service.provider_api_key(stored)
     if not api_key:
         raise HTTPException(status_code=400, detail="请填写 API 密钥")
     try:

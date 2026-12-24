@@ -1,8 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BadgeCheck, CalendarDays, CircleDashed, ScanSearch, Sparkles, Wallet } from "lucide-react";
-import type { GiftBrief, ProgressEvent } from "@/types/api";
+import Link from "next/link";
+import {
+  BadgeCheck,
+  CalendarDays,
+  CircleAlert,
+  CircleDashed,
+  LoaderCircle,
+  ScanSearch,
+  Settings2,
+  Sparkles,
+  Wallet,
+} from "lucide-react";
+import type { GiftBrief, ProgressEvent, Readiness } from "@/types/api";
 import { CoachReport } from "@/components/coach-report";
 import { EmptyBrief } from "@/components/empty-brief";
 import { EvidenceLayer, type EvidenceGeometry } from "@/components/evidence-layer";
@@ -15,11 +26,21 @@ export function BriefPanel({
   onGenerate,
   generationProgress,
   onCancelGeneration,
+  readiness,
+  readinessLoading,
+  readinessError,
+  isTyping,
+  onToggleFavorite,
 }: {
   brief: GiftBrief;
   onGenerate: () => void;
   generationProgress: ProgressEvent[];
   onCancelGeneration: () => void;
+  readiness: Readiness | null;
+  readinessLoading: boolean;
+  readinessError: string | null;
+  isTyping: boolean;
+  onToggleFavorite: (recommendationId: string) => Promise<void>;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -41,6 +62,37 @@ export function BriefPanel({
         : undefined,
     [activeRecommendation, brief.fields],
   );
+  const missingReadiness = readiness
+    ? [!readiness.llm.ready ? "模型" : null, !readiness.search.ready ? "搜索" : null].filter(
+        (item): item is string => Boolean(item),
+      )
+    : [];
+  const canGenerate = Boolean(
+    readiness?.recommendation_ready && !readinessLoading && !readinessError && !isTyping,
+  );
+  const showReadinessBanner =
+    brief.stage !== "empty" && brief.stage !== "generating" && !canGenerate;
+  const readinessTitle = readinessLoading
+    ? "正在检查模型与搜索配置…"
+    : readinessError
+      ? "无法确认模型与搜索配置"
+      : missingReadiness.length > 0
+        ? `生成推荐还缺${missingReadiness.join("与")}`
+        : "还不能生成推荐";
+  const readinessDetail = readinessError
+    ? `无法读取配置状态：${readinessError}`
+    : readinessLoading
+      ? "请稍候，检查完成后即可继续。"
+      : missingReadiness.length > 0
+        ? "聊天需要可用模型；生成推荐还需要可用搜索。配置好后即可继续。"
+        : "请先配置可用的模型与搜索。";
+  const readyHint = readinessLoading
+    ? "正在检查模型与搜索配置…"
+    : readinessError
+      ? "无法确认模型与搜索配置。"
+      : missingReadiness.length > 0
+        ? `生成推荐还缺${missingReadiness.join("与")}。`
+        : "当前配置暂不可用。";
 
   // Draw the first evidence line once when recommendations first appear.
   useEffect(() => {
@@ -171,6 +223,39 @@ export function BriefPanel({
             <EmptyBrief />
           ) : (
             <>
+              {showReadinessBanner && (
+                <div
+                  role={readinessError ? "alert" : "status"}
+                  className="glass-card mb-5 flex flex-col gap-3 rounded-[20px] px-4 py-3.5 text-[12.5px] leading-relaxed text-warn sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex items-start gap-2.5">
+                    {readinessLoading ? (
+                      <LoaderCircle
+                        className="mt-0.5 size-4 shrink-0 animate-spin motion-reduce:animate-none"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <CircleAlert
+                        className="mt-0.5 size-4 shrink-0"
+                        strokeWidth={1.9}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div>
+                      <p className="font-semibold">{readinessTitle}</p>
+                      <p className="mt-0.5 text-fg2">{readinessDetail}</p>
+                    </div>
+                  </div>
+                  <Link
+                    href="/account?tab=resources"
+                    className="pressable glass-pill inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-medium text-fg hover:border-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  >
+                    <Settings2 className="size-4" strokeWidth={1.9} aria-hidden="true" />
+                    去配置
+                  </Link>
+                </div>
+              )}
               <header className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-accent">
@@ -254,11 +339,23 @@ export function BriefPanel({
                     <button
                       type="button"
                       onClick={onGenerate}
-                      className="pressable mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-accent-fill px-5 text-[13px] font-semibold text-white hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      disabled={!canGenerate}
+                      className="pressable mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-accent-fill px-5 text-[13px] font-semibold text-white hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <Sparkles className="size-4" strokeWidth={2} aria-hidden="true" />
                       生成礼物推荐
                     </button>
+                    {!canGenerate && (
+                      <p className="mt-2.5 text-[12.5px] leading-relaxed text-warn">
+                        {readyHint}{" "}
+                        <Link
+                          href="/account?tab=resources"
+                          className="font-medium text-accent underline underline-offset-2 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        >
+                          去配置
+                        </Link>
+                      </p>
+                    )}
                   </div>
                 </section>
               )}
@@ -296,7 +393,7 @@ export function BriefPanel({
                   <ol className="mt-4 space-y-3">
                     {brief.recommendations.map((recommendation, index) => (
                       <RecommendationCard
-                        key={recommendation.gift_id}
+                        key={recommendation.id}
                         recommendation={recommendation}
                         index={index}
                         active={activeEvidence === recommendation.gift_id}
@@ -305,6 +402,7 @@ export function BriefPanel({
                         )}
                         onHover={handleHover}
                         onToggle={handleToggle}
+                        onToggleFavorite={onToggleFavorite}
                       />
                     ))}
                   </ol>

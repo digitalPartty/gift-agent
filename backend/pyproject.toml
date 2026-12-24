@@ -5,6 +5,7 @@ description = "Gift Agent FastAPI backend"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14.0",
+    "cryptography>=44.0.0",
     "fastapi>=0.115.0",
     "httpx>=0.28.0",
     "psycopg[binary]>=3.2.0",

@@ -251,7 +251,7 @@ export function OverviewPanel({
               className="pressable glass-card group flex flex-col justify-between rounded-[20px] p-4 text-left transition-colors hover:bg-[var(--glass-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               <div className="flex w-full items-center justify-between gap-2">
-                <span className="text-[12px] font-medium text-fg3">模型与服务</span>
+                <span className="text-[12px] font-medium text-fg3">平台模型</span>
                 <ArrowUpRight
                   className="size-3.5 text-fg3 transition-colors group-hover:text-accent"
                   strokeWidth={2}
@@ -260,9 +260,9 @@ export function OverviewPanel({
               </div>
               <p className="mt-2.5 flex items-center gap-2 text-[18px] leading-none font-semibold tracking-[-0.02em] text-fg">
                 <Bot className="size-4 text-accent" strokeWidth={1.9} aria-hidden="true" />
-                配置模型提供商
+                管理平台可用模型
               </p>
-              <p className="mt-2 text-[11.5px] text-fg3">切换当前模型或探测可用列表</p>
+              <p className="mt-2 text-[11.5px] text-fg3">添加、编辑模型提供商，支持同时启用多个</p>
             </button>
           </div>
 

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Recommendation } from "@/types/api";
 import { DEMO_RECOMMENDATIONS } from "@/lib/mock-data";
@@ -18,6 +18,7 @@ describe("RecommendationCard", () => {
           active={false}
           onHover={onHover}
           onToggle={onToggle}
+          onToggleFavorite={vi.fn().mockResolvedValue(undefined)}
         />
       </ul>,
     );
@@ -49,10 +50,55 @@ describe("RecommendationCard", () => {
           active={false}
           onHover={vi.fn()}
           onToggle={vi.fn()}
+          onToggleFavorite={vi.fn().mockResolvedValue(undefined)}
         />
       </ul>,
     );
 
     expect(screen.getByText("参考方向，未核验价格")).toBeInTheDocument();
+  });
+
+  it("toggles the favorite state with a heart button", async () => {
+    const onToggleFavorite = vi.fn().mockResolvedValue(undefined);
+    const onHover = vi.fn();
+    const onToggle = vi.fn();
+    const { rerender } = render(
+      <ul>
+        <RecommendationCard
+          recommendation={{ ...recommendation, favorite_id: null }}
+          index={0}
+          active={false}
+          onHover={onHover}
+          onToggle={onToggle}
+          onToggleFavorite={onToggleFavorite}
+        />
+      </ul>,
+    );
+
+    const favoriteButton = screen.getByRole("button", {
+      name: `收藏 ${recommendation.name}`,
+    });
+    expect(favoriteButton).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(favoriteButton);
+    expect(onToggleFavorite).toHaveBeenCalledWith(recommendation.id);
+    await waitFor(() => expect(favoriteButton).not.toBeDisabled());
+
+    rerender(
+      <ul>
+        <RecommendationCard
+          recommendation={{ ...recommendation, favorite_id: "favorite-1" }}
+          index={0}
+          active={false}
+          onHover={onHover}
+          onToggle={onToggle}
+          onToggleFavorite={onToggleFavorite}
+        />
+      </ul>,
+    );
+
+    const removeButton = screen.getByRole("button", {
+      name: `取消收藏 ${recommendation.name}`,
+    });
+    expect(removeButton).toHaveAttribute("aria-pressed", "true");
   });
 });

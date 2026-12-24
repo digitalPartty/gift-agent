@@ -29,6 +29,8 @@ export interface RecommendationVerification {
 }
 
 export interface Recommendation {
+  id: string;
+  favorite_id?: string | null;
   gift_id: string;
   name: string;
   category: string;
@@ -90,6 +92,22 @@ export interface ConversationDetail {
   recipient_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ConversationCreate {
+  title?: string;
+  recipient_id?: string;
+}
+
+export interface ConversationUpdate {
+  title: string;
+}
+
+export interface ConversationListParams {
+  limit?: number;
+  offset?: number;
+  q?: string;
+  stage?: SessionStage;
 }
 
 export interface StageEvent {
@@ -154,9 +172,207 @@ export interface Recipient {
   name: string | null;
   relation: string | null;
   birthday: string | null;
-  profile: Record<string, unknown>;
+  profile: RecipientProfile;
   created_at: string;
   updated_at: string;
+}
+
+export interface RecipientProfile {
+  occasion_text?: string | null;
+  budget_min?: number | null;
+  budget_max?: number | null;
+  interests?: string[];
+  taboos?: string[];
+  already_has?: string[];
+  gift_goal?: string | null;
+  [key: string]: unknown;
+}
+
+export interface RecipientInput {
+  name: string | null;
+  relation: string | null;
+  birthday: string | null;
+  profile: RecipientProfile;
+}
+
+export type RecipientUpdate = Partial<RecipientInput>;
+
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+  email_verified_at: string | null;
+  is_disabled: boolean;
+  platform_llm_enabled: boolean;
+  platform_search_enabled: boolean;
+  created_at: string;
+}
+
+export interface RegisterInput {
+  email: string;
+  password: string;
+  display_name: string;
+  invite_code: string;
+}
+
+export interface RegisterResponse {
+  user: User;
+  dev_verification_url?: string | null;
+}
+
+export interface OkResponse {
+  ok: boolean;
+}
+
+export interface ForgotPasswordResponse extends OkResponse {
+  dev_reset_url?: string | null;
+}
+
+export interface UserUpdate {
+  display_name: string;
+}
+
+export type FavoriteTargetType = "recommendation" | "gift";
+
+export interface FavoriteSnapshot {
+  id?: string;
+  conversation_id?: string;
+  gift_id?: string;
+  name?: string;
+  category?: string;
+  price?: number;
+  currency?: string;
+  match_score?: number;
+  reason?: string;
+  caution?: string;
+  description?: string;
+  tags?: string[];
+  source?: {
+    title?: string;
+    url?: string;
+    snippet?: string;
+  } | null;
+  verification?: RecommendationVerification | null;
+  image_url?: string | null;
+  buy_url?: string | null;
+  [key: string]: unknown;
+}
+
+export interface FavoriteOut {
+  id: string;
+  target_type: FavoriteTargetType;
+  target_id: string;
+  snapshot: FavoriteSnapshot;
+  created_at: string;
+}
+
+export interface FavoriteCreate {
+  target_type: FavoriteTargetType;
+  target_id: string;
+}
+
+export type ResourceSource = "own" | "platform";
+
+export type SearchProviderName = "firecrawl" | "tavily" | "exa" | "serper" | "bocha" | "searxng";
+
+export interface ReadinessItem {
+  ready: boolean;
+  source: ResourceSource | null;
+  label: string | null;
+  reason: string | null;
+}
+
+export interface Readiness {
+  llm: ReadinessItem;
+  search: ReadinessItem;
+  chat_ready: boolean;
+  recommendation_ready: boolean;
+}
+
+export interface ActiveSelection {
+  source: ResourceSource;
+  id: string;
+}
+
+export interface UserLlmConfig {
+  id: string;
+  display_name: string;
+  base_url: string;
+  model: string;
+  extract_model: string | null;
+  api_key_set: boolean;
+  api_key_masked: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserLlmConfigCreate {
+  display_name: string;
+  base_url: string;
+  api_key: string;
+  model: string;
+  extract_model?: string | null;
+}
+
+export interface UserLlmConfigUpdate {
+  display_name?: string;
+  base_url?: string;
+  api_key?: string;
+  model?: string;
+  extract_model?: string | null;
+}
+
+export interface UserSearchConfig {
+  id: string;
+  provider: string;
+  display_name: string;
+  base_url: string | null;
+  api_key_set: boolean;
+  api_key_masked: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserSearchConfigCreate {
+  provider: SearchProviderName;
+  display_name: string;
+  api_key: string;
+  base_url?: string | null;
+}
+
+export interface UserSearchConfigUpdate {
+  provider?: SearchProviderName;
+  display_name?: string;
+  api_key?: string;
+  base_url?: string | null;
+}
+
+export interface PlatformLlm {
+  id: string;
+  provider_id: string;
+  display_name: string;
+  base_url: string;
+  default_model: string;
+  extract_model: string | null;
+}
+
+export interface PlatformSearch {
+  id: string;
+  provider: string;
+  display_name: string;
+  base_url: string | null;
+}
+
+export interface UserResources {
+  llm_configs: UserLlmConfig[];
+  search_configs: UserSearchConfig[];
+  platform_llms: PlatformLlm[];
+  platform_searches: PlatformSearch[];
+  platform_llm_enabled: boolean;
+  platform_search_enabled: boolean;
+  active_llm: ActiveSelection | null;
+  active_search: ActiveSelection | null;
+  readiness: Readiness;
 }
 
 export interface GiftUsage {
@@ -237,6 +453,7 @@ export interface LlmProviderUpdate {
   models?: LlmModelOption[];
   default_model?: string;
   extract_model?: string | null;
+  is_active?: boolean;
 }
 
 export interface LlmStatus {

@@ -8,3 +8,11 @@ class ConflictError(Exception):
 
 class InvalidInputError(Exception):
     pass
+
+
+class ForbiddenError(Exception):
+    pass
+
+
+class ConfigurationError(Exception):
+    """The current user has no usable model/search configuration."""

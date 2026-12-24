@@ -2,10 +2,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
-from app.db.models import Gift, Recipient
+from app.core.config import Settings, get_settings
+from app.db.models import Gift, Recipient, User
 from app.db.session import get_session
 from app.schemas.admin import AdminRecommendationOut, AdminStats
 from app.schemas.chat import ConversationDetail, ConversationSummary
@@ -15,6 +17,7 @@ from app.schemas.recipient import RecipientCreate, RecipientOut, RecipientUpdate
 from app.services import admin as admin_service
 from app.services import catalog as catalog_service
 from app.services import conversation as conversation_service
+from app.services.errors import InvalidInputError
 
 router = APIRouter(
     prefix="/api/admin",
@@ -91,7 +94,7 @@ async def list_conversations(
     session: AsyncSession = Depends(get_session),
 ) -> Page[ConversationSummary]:
     return await conversation_service.list_conversations(
-        session, limit=limit, offset=offset, query=q, stage=stage
+        session, user_id=None, limit=limit, offset=offset, query=q, stage=stage
     )
 
 
@@ -99,14 +102,14 @@ async def list_conversations(
 async def get_conversation(
     conversation_id: UUID, session: AsyncSession = Depends(get_session)
 ) -> ConversationDetail:
-    return await conversation_service.get_conversation(session, conversation_id)
+    return await conversation_service.get_conversation(session, conversation_id, user_id=None)
 
 
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_conversation(
     conversation_id: UUID, session: AsyncSession = Depends(get_session)
 ) -> Response:
-    await conversation_service.delete_conversation(session, conversation_id)
+    await conversation_service.delete_conversation(session, conversation_id, user_id=None)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -122,9 +125,14 @@ async def list_recipients(
 
 @router.post("/recipients", response_model=RecipientOut, status_code=status.HTTP_201_CREATED)
 async def create_recipient(
-    payload: RecipientCreate, session: AsyncSession = Depends(get_session)
+    payload: RecipientCreate,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_settings),
 ) -> Recipient:
-    return await catalog_service.create_recipient(session, payload)
+    owner_id = await session.scalar(select(User.id).where(User.email == settings.owner_email))
+    if owner_id is None:
+        raise InvalidInputError("未找到初始 owner 用户，请先执行数据库迁移")
+    return await catalog_service.create_recipient(session, payload, user_id=owner_id)
 
 
 @router.patch("/recipients/{recipient_id}", response_model=RecipientOut)

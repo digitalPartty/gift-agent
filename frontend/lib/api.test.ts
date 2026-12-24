@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getAdminStats, parseSseBlock, readSseStream } from "@/lib/api";
+import {
+  getAdminStats,
+  getCurrentUser,
+  parseSseBlock,
+  readSseStream,
+  sendConversationMessage,
+} from "@/lib/api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -52,5 +58,32 @@ describe("admin API requests", () => {
 
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(new Headers(init.headers).get("X-Admin-Token")).toBe("secret-token");
+  });
+});
+
+describe("user API requests", () => {
+  it("includes cookie credentials for auth bootstrap and SSE calls", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: "u1" }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.close();
+            },
+          }),
+          { status: 200 },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getCurrentUser();
+    await sendConversationMessage("conversation-1", "你好", new AbortController().signal);
+
+    const authInit = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    const sseInit = fetchMock.mock.calls[1]?.[1] as RequestInit;
+    expect(authInit.credentials).toBe("include");
+    expect(sseInit.credentials).toBe("include");
   });
 });

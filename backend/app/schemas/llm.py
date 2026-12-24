@@ -59,6 +59,7 @@ class LlmProviderUpdate(BaseModel):
     models: list[LlmModelOption] | None = Field(default=None, min_length=1, max_length=200)
     default_model: str | None = Field(default=None, min_length=1, max_length=200)
     extract_model: str | None = Field(default=None, max_length=200)
+    is_active: bool | None = None
 
     @field_validator("base_url")
     @classmethod

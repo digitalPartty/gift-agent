@@ -2,10 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ApiError,
+  createFavorite,
   createConversation,
+  deleteFavorite,
   describeError,
   generateConversationRecommendations,
   getConversation,
+  getReadiness,
   listConversations,
   readSseStream,
   sendConversationMessage,
@@ -17,6 +21,7 @@ import type {
   ErrorEvent,
   GiftBrief,
   ProgressEvent,
+  Readiness,
   Recommendation,
   StageEvent,
   TokenEvent,
@@ -45,8 +50,9 @@ const EMPTY_SESSION: GiftSessionState = {
 };
 
 function stateFromDetail(detail: Awaited<ReturnType<typeof getConversation>>): GiftSessionState {
+  const messages = detail.messages.length > 0 ? detail.messages : [EMPTY_GREETING];
   return {
-    messages: detail.messages,
+    messages,
     brief: detail.brief,
     suggestions: detail.suggestions,
     isTyping: false,
@@ -59,6 +65,14 @@ function stateFromDetail(detail: Awaited<ReturnType<typeof getConversation>>): G
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
+}
+
+function replaceConversationQuery(id: string | null): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (id) url.searchParams.set("conversation", id);
+  else url.searchParams.delete("conversation");
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 /**
@@ -76,6 +90,11 @@ export function useGiftSession() {
   const generationRef = useRef(0);
   const idRef = useRef(0);
   const generateRecommendationsRef = useRef<() => void>(() => {});
+  const [readiness, setReadiness] = useState<Readiness | null>(null);
+  const [readinessLoading, setReadinessLoading] = useState(true);
+  const [readinessError, setReadinessError] = useState<string | null>(null);
+  const readinessRef = useRef<Readiness | null>(null);
+  const readinessRequestRef = useRef(0);
 
   const commit = useCallback((updater: (prev: GiftSessionState) => GiftSessionState) => {
     const next = updater(sessionRef.current);
@@ -83,30 +102,66 @@ export function useGiftSession() {
     setSession(next);
   }, []);
 
+  const refreshReadiness = useCallback(async () => {
+    const request = readinessRequestRef.current + 1;
+    readinessRequestRef.current = request;
+    setReadinessLoading(true);
+    setReadinessError(null);
+    try {
+      const next = await getReadiness();
+      if (readinessRequestRef.current !== request) return;
+      readinessRef.current = next;
+      setReadiness(next);
+    } catch (error) {
+      if (readinessRequestRef.current !== request) return;
+      readinessRef.current = null;
+      setReadiness(null);
+      setReadinessError(describeError(error));
+    } finally {
+      if (readinessRequestRef.current === request) setReadinessLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshReadiness();
+  }, [refreshReadiness]);
+
   useEffect(() => {
     const generation = generationRef.current;
     let cancelled = false;
+    const requestedId =
+      typeof window === "undefined"
+        ? null
+        : new URLSearchParams(window.location.search).get("conversation")?.trim() || null;
 
     void (async () => {
       try {
-        const latest = await listConversations(1, 0);
-        const first = latest.items[0];
-        if (!first) {
-          if (!cancelled && generation === generationRef.current) {
-            commit((prev) => ({ ...prev, isLoading: false }));
+        let detail;
+        if (requestedId) {
+          detail = await getConversation(requestedId);
+        } else {
+          const latest = await listConversations(1, 0);
+          const first = latest.items[0];
+          if (!first) {
+            if (!cancelled && generation === generationRef.current) {
+              commit((prev) => ({ ...prev, isLoading: false }));
+            }
+            return;
           }
-          return;
+          detail = await getConversation(first.id);
         }
-        const detail = await getConversation(first.id);
         if (cancelled || generation !== generationRef.current) return;
         conversationIdRef.current = detail.id;
         commit(() => stateFromDetail(detail));
+        replaceConversationQuery(detail.id);
       } catch (error) {
         if (cancelled || generation !== generationRef.current) return;
         commit((prev) => ({
           ...prev,
           isLoading: false,
-          error: `无法恢复上次对话：${describeError(error)}。请确认后端服务已启动。`,
+          error: requestedId
+            ? `无法打开指定对话：${describeError(error)}。请确认该对话存在且属于当前账号。`
+            : `无法恢复上次对话：${describeError(error)}。请确认后端服务已启动。`,
         }));
       }
     })();
@@ -128,6 +183,13 @@ export function useGiftSession() {
       const text = raw.trim();
       const current = sessionRef.current;
       if (!text || current.isTyping || current.isLoading || current.brief.stage === "generating") {
+        return;
+      }
+      if (!readinessRef.current?.chat_ready) {
+        commit((prev) => ({
+          ...prev,
+          error: "还不能开始对话：请先确认已配置一个可用的模型。",
+        }));
         return;
       }
 
@@ -160,6 +222,7 @@ export function useGiftSession() {
             if (generation !== generationRef.current) return;
             conversationId = created.id;
             conversationIdRef.current = conversationId;
+            replaceConversationQuery(conversationId);
           }
 
           const response = await sendConversationMessage(conversationId, text, controller.signal);
@@ -197,7 +260,10 @@ export function useGiftSession() {
               const recommendation = sse.data as Recommendation;
               commit((prev) => {
                 if (
-                  prev.brief.recommendations.some((item) => item.gift_id === recommendation.gift_id)
+                  prev.brief.recommendations.some(
+                    (item) =>
+                      item.id === recommendation.id || item.gift_id === recommendation.gift_id,
+                  )
                 ) {
                   return prev;
                 }
@@ -259,6 +325,13 @@ export function useGiftSession() {
     const current = sessionRef.current;
     const conversationId = conversationIdRef.current;
     if (!conversationId || current.brief.stage !== "ready" || current.isTyping) return;
+    if (!readinessRef.current?.recommendation_ready) {
+      commit((prev) => ({
+        ...prev,
+        error: "还不能生成推荐：请先配置可用的模型与搜索。",
+      }));
+      return;
+    }
 
     const generation = generationRef.current;
     commit((prev) => ({
@@ -299,14 +372,24 @@ export function useGiftSession() {
             }));
           } else if (sse.event === "recommendation") {
             const recommendation = sse.data as Recommendation;
-            commit((prev) => ({
-              ...prev,
-              brief: {
-                ...prev.brief,
-                stage: "generating",
-                recommendations: [...prev.brief.recommendations, recommendation],
-              },
-            }));
+            commit((prev) => {
+              if (
+                prev.brief.recommendations.some(
+                  (item) =>
+                    item.id === recommendation.id || item.gift_id === recommendation.gift_id,
+                )
+              ) {
+                return prev;
+              }
+              return {
+                ...prev,
+                brief: {
+                  ...prev.brief,
+                  stage: "generating",
+                  recommendations: [...prev.brief.recommendations, recommendation],
+                },
+              };
+            });
           } else if (sse.event === "done") {
             const payload = sse.data as DoneEvent;
             sawDone = true;
@@ -374,8 +457,62 @@ export function useGiftSession() {
     abortRef.current = null;
     generationRef.current += 1;
     conversationIdRef.current = null;
+    replaceConversationQuery(null);
     commit(() => ({ ...EMPTY_SESSION }));
   }, [commit]);
 
-  return { session, sendMessage, generateRecommendations, cancelGeneration, reset };
+  const toggleRecommendationFavorite = useCallback(
+    async (recommendationId: string) => {
+      const recommendation = sessionRef.current.brief.recommendations.find(
+        (item) => item.id === recommendationId,
+      );
+      if (!recommendation) throw new Error("推荐不存在或已更新");
+
+      if (recommendation.favorite_id) {
+        try {
+          await deleteFavorite(recommendation.favorite_id);
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 404)) throw error;
+        }
+        commit((prev) => ({
+          ...prev,
+          brief: {
+            ...prev.brief,
+            recommendations: prev.brief.recommendations.map((item) =>
+              item.id === recommendationId ? { ...item, favorite_id: null } : item,
+            ),
+          },
+        }));
+        return;
+      }
+
+      const favorite = await createFavorite({
+        target_type: "recommendation",
+        target_id: recommendation.id,
+      });
+      commit((prev) => ({
+        ...prev,
+        brief: {
+          ...prev.brief,
+          recommendations: prev.brief.recommendations.map((item) =>
+            item.id === recommendationId ? { ...item, favorite_id: favorite.id } : item,
+          ),
+        },
+      }));
+    },
+    [commit],
+  );
+
+  return {
+    session,
+    sendMessage,
+    generateRecommendations,
+    cancelGeneration,
+    reset,
+    readiness,
+    readinessLoading,
+    readinessError,
+    refreshReadiness,
+    toggleRecommendationFavorite,
+  };
 }

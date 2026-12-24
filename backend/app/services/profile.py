@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -792,3 +793,50 @@ def suggestions_for(profile: ProfileData, missing: list[str]) -> list[str]:
     if "送礼目的" in missing:
         return ["想维护好关系，表达一下心意", "希望对方以后多关照"]
     return []
+
+
+def _interest_field_id(label: str) -> str:
+    return next((topic.id for topic in TOPICS if topic.label == label), _slug_id("interest", label))
+
+
+def profile_fields_from_data(profile: Mapping[str, Any] | None) -> list[dict[str, str]]:
+    """Rebuild evidence fields from a saved recipient profile.
+
+    Reused profiles have no verbatim user quotes in the new conversation, so
+    quote is left empty; callers may repair it against the new user messages.
+    """
+    if not isinstance(profile, Mapping):
+        return []
+    data = ProfileData.from_dict(dict(profile))
+    fields: list[ProfileFieldData] = []
+    if data.recipient_name:
+        fields.append(ProfileFieldData("name", "名字", data.recipient_name, ""))
+    if data.relation:
+        fields.append(
+            ProfileFieldData(
+                "relation", "关系", RELATION_LABELS.get(data.relation, data.relation), ""
+            )
+        )
+    if data.occasion or data.occasion_text:
+        occasion = data.occasion_text or OCCASION_LABELS.get(data.occasion or "", "")
+        if occasion:
+            fields.append(ProfileFieldData("occasion", "场合", occasion, ""))
+    if data.budget_min is not None or data.budget_max is not None:
+        fields.append(
+            ProfileFieldData("budget", "预算", _budget_label(data.budget_min, data.budget_max), "")
+        )
+    if data.gift_goal:
+        fields.append(ProfileFieldData("goal", "目的", data.gift_goal, ""))
+    for interest in data.interests:
+        fields.append(ProfileFieldData(_interest_field_id(interest), "兴趣", interest, ""))
+    for trait in data.traits:
+        fields.append(ProfileFieldData(_slug_id("trait", trait), "特点", trait, ""))
+    for item in data.already_has:
+        fields.append(ProfileFieldData(_slug_id("have", item), "已有", item, ""))
+    for item in data.taboos:
+        fields.append(ProfileFieldData(_slug_id("taboo", item), "禁忌", item, ""))
+    for item in data.wishes:
+        fields.append(ProfileFieldData(_slug_id("wish", item), "心愿", item, ""))
+    for item in data.gift_style:
+        fields.append(ProfileFieldData(_slug_id("style", item), "风格", item, ""))
+    return [field.to_dict() for field in _dedupe_fields(fields)]

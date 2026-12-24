@@ -11,7 +11,7 @@
 
 Gift Agent 是一个对话式送礼推荐智能体：先通过多轮对话梳理收礼人、场合、预算和送礼目的，信息齐备后由用户确认，再联网搜索真实信息，给出送礼教练策略和有来源的礼物方向。旧版礼物库仅保留在管理页，不参与推荐。
 
-> **状态：v0.2 可运行。** 定位是「送礼与人情世故教练」：普通对话只做 SSE 流式回复，资料齐了停在「生成礼物推荐」按钮，等用户确认后联网搜索真实信息，再给出**送礼教练策略**（关系判断、送礼后可能带来什么、怎么送、没达到预期怎么处理）+ 有来源的礼物方向。模型在 `/admin` → 模型 里添加 OpenAI 兼容提供商。完整架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
+> **状态：v0.3 可运行。** 定位是「送礼与人情世故教练」：普通对话只做 SSE 流式回复，资料齐了停在「生成礼物推荐」按钮，等用户确认后联网搜索真实信息，再给出**送礼教练策略**（关系判断、送礼后可能带来什么、怎么送、没达到预期怎么处理）+ 有来源的礼物方向。用户功能见 [docs/USER_FEATURES.md](./docs/USER_FEATURES.md)，完整架构见 [ARCHITECTURE.md](./ARCHITECTURE.md)。
 
 ## 为什么是 Gift Agent
 
@@ -31,9 +31,12 @@ Gift Agent 是一个对话式送礼推荐智能体：先通过多轮对话梳理
 - **评测门槛**：`backend/evals/run_eval.py` 用带标准答案的场景统计预算合规率、来源支持率、价格命中率与禁忌冲突率，CI 不过门槛不部署
 - **流式聊天界面 + 结构化报告**：SSE 实时渲染进度、教练报告与推荐卡片
 - **系统级界面**：亮 / 暗两套主题（默认跟随系统、可手动切换），玻璃材质与统一图标系统
+- **用户账号与个人中心**：邮箱 + 密码注册（一次性邀请码）、邮箱验证、找回密码、登录态、昵称与密码管理、我的对话、收藏夹、收礼人档案
+- **按用户的模型与搜索资源配置**：用户可保存多套自己的 OpenAI 兼容模型配置和搜索配置（Firecrawl / Tavily / Exa / Serper / 博查 / SearXNG）；管理员在后台维护平台模型和平台搜索资源，并按用户分别授权“可用平台模型”“可用平台搜索”
+- **数据隔离**：对话、收礼人档案、收藏和资源全部按用户隔离；管理员仍可通过 `ADMIN_API_KEY` 后台查看全部数据
 - **管理后台**：礼物库、会话记录、模型提供商配置（`/admin`）
 
-当前不做：支付 / 账号 / 下单、多智能体、大规模爬虫 / 实时价格库存、移动端 App。
+当前不做：支付 / 下单、多智能体、大规模爬虫 / 实时价格库存、移动端 App。
 
 ## 架构
 
@@ -145,6 +148,7 @@ cp .env.example .env
 cd backend
 uv sync
 uv run alembic upgrade head
+uv run python scripts/seed_owner.py --email you@example.com --password '你的密码'
 uv run python scripts/seed_gifts.py
 uv run python run.py --port 8001
 ```
@@ -152,6 +156,8 @@ uv run python run.py --port 8001
 后端在 `http://127.0.0.1:8001`，`GET /health` 应返回 `{"status":"ok","database":"ok"}`。
 Windows 请用 `run.py`：它把事件循环设为 SelectorEventLoop，psycopg 异步驱动在 Windows 下需要它。
 管理端接口需要根 `.env` 里的 `ADMIN_API_KEY`；未配置时 `/api/admin/*` 返回 503。
+迁移 `0004_user_features` 会创建占位 owner 用户并把现有对话、收礼人档案归到该用户；`scripts/seed_owner.py` 用给定邮箱和密码把这个归属用户的登录信息设好。
+用户账号相关环境变量见 `.env.example`：`APP_SECRET_KEY`（会话/API Key 加密，生产必须改）、`COOKIE_SECURE`、`COOKIE_SAMESITE`、`FRONTEND_URL`、`EMAIL_DEV_MODE`、`OWNER_EMAIL`。
 
 ### 4. 启动前端
 
@@ -161,20 +167,22 @@ pnpm install
 pnpm dev
 ```
 
-打开 http://localhost:3000 。本地 `frontend/.env.local` 的 `NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8001` 让浏览器直接请求后端 SSE——Next dev 的 rewrites 代理约 30 秒就会断开长连接，生成推荐可能因此拿不到结果（未设置该变量时仍走 `next.config.ts` 的 rewrites，`BACKEND_URL` 默认 `http://127.0.0.1:8001`）。对话走真实 SSE API，刷新会恢复最近一次会话；右上角「新对话」重新开始。
+打开 http://localhost:3000 。本地 `frontend/.env.local` 的 `NEXT_PUBLIC_API_BASE_URL=http://localhost:8001` 让浏览器直接请求后端 SSE——必须使用 `localhost`（与页面同站，HttpOnly Cookie 才会带上）；Next dev 的 rewrites 代理约 30 秒就会断开长连接，生成推荐可能因此拿不到结果（未设置该变量时仍走 `next.config.ts` 的 rewrites，`BACKEND_URL` 默认 `http://127.0.0.1:8001`）。对话走真实 SSE API，刷新会恢复当前用户最近一次会话；右上角「新对话」重新开始。
 
-管理后台在 http://localhost:3000/admin ，输入 `ADMIN_API_KEY` 登录：概览统计、礼物库搜索 / 新增 / 编辑 / 上下架、会话记录详情、模型设置（添加模型提供商、获取可用模型、切换当前使用）。
+用户打开 http://localhost:3000 会被要求登录：注册需要管理员在 `/admin` → 邀请码 生成的一次性邀请码；注册后开发模式会在页面返回邮箱验证链接（同时写到后端日志），验证通过后登录。登录后右上角用户菜单进入个人中心：账号资料与密码、我的对话、收藏夹、收礼人档案、模型与搜索配置。
+
+管理后台在 http://localhost:3000/admin ，输入 `ADMIN_API_KEY` 登录：概览统计、礼物库搜索 / 新增 / 编辑 / 上下架、会话记录详情、收礼人档案、用户与授权、邀请码、平台搜索资源、模型设置。普通用户账号不能进入管理后台。
 `ADMIN_API_KEY` 只保存在当前标签页的 sessionStorage，关闭标签页即失效。
 
-### 5. 配置大模型（`/admin` → 模型）
+### 5. 配置模型与搜索（平台资源 / 用户自有资源）
 
-打开 http://localhost:3000/admin → 模型 → **添加模型提供商**。交互参考 DSH 的模型设置：可以选**第三方模型提供商**预设（DeepSeek / OpenAI / Kimi / 智谱 GLM），也可以选**自定义模型 API**；填 Provider ID、显示名称、基础 URL、API 协议（OpenAI Chat Completions）、API 密钥和至少一个模型，点**获取可用模型**可从端点拉取模型列表。保存后默认成为当前使用，下一个请求生效，无需重启。
+平台资源：打开 `/admin` → 模型 → **添加模型提供商**（DeepSeek / OpenAI / Kimi / 智谱 GLM 预设或自定义 OpenAI 兼容 API），把要开放给用户的模型设为“平台可用”；`/admin` → 搜索资源 添加平台搜索提供商（Firecrawl / Tavily / Exa / Serper / 博查 / SearXNG）并设为可用。再到 `/admin` → 用户与授权 给目标用户打开“平台模型授权”和/或“平台搜索授权”。授权只是开关，没有次数或费用配额。
 
-保存后的 API 密钥只写：接口只返回脱敏预览，不返回明文。可以更换 API 密钥、编辑模型或删除提供商。
+用户自有资源：登录用户在 `/account` → 模型与搜索 中可以保存多套自己的模型配置（OpenAI 兼容 Base URL、API Key、模型名）和搜索配置（六家之一），并选择当前使用项；也可以选择管理员授权给自己的平台资源。没有可用配置时会拦住对应功能并引导配置：发起对话需要模型，生成推荐需要模型和搜索。
 
-生成礼物推荐时：**先联网搜索**（Firecrawl 免密 search API，设置 `FIRECRAWL_API_KEY` 可用自己的额度；失败或限流时回退到 Keenable 免密搜索），把画像、画像原话、搜索结果拼进 `WEB_COACH_SYSTEM` 提示词；模型输出 `coach`（送礼教练的六段关系策略）和 3–5 条只引用搜索结果 URL 的礼物方向。提示词模板在 `backend/app/services/prompts/__init__.py`。
+保存后的 API 密钥只写：接口只返回脱敏预览，不返回明文，数据库中以 `APP_SECRET_KEY` 加密存储。当前选中的资源失败时直接报错，不会自动切换其他资源，也不会回退到环境变量；Firecrawl 留空 API Key 时保留原版免密搜索及 Keenable 回退。
 
-根 `.env` 的 `LLM_BASE_URL / LLM_API_KEY / LLM_MODEL / LLM_EXTRACT_MODEL / LLM_TIMEOUT_SECONDS / LLM_TEMPERATURE` 保留作为后备配置（没有当前使用的数据库提供商时才会用）。
+生成礼物推荐时：**先联网搜索**（使用该用户当前选择的搜索配置）→ 把画像、画像原话、搜索结果拼进 `WEB_COACH_SYSTEM` 提示词 → 模型输出 `coach`（送礼教练的六段关系策略）和 3–5 条只引用搜索结果 URL 的礼物方向。提示词模板在 `backend/app/services/prompts/__init__.py`。旧 `.env` 的 `LLM_*` / `FIRECRAWL_API_KEY` 不再作为普通用户后备。
 
 ## 质量与测试
 

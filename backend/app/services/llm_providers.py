@@ -3,10 +3,11 @@ from typing import Any
 from uuid import UUID
 
 import httpx
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.security import decrypt_secret, encrypt_secret
 from app.db.models import LlmProvider, utcnow
 from app.integrations.http import create_http_client
 from app.integrations.llm import LLMClient, OpenAICompatLLMClient
@@ -34,6 +35,7 @@ def mask_api_key(value: str) -> str:
 
 
 def provider_to_out(provider: LlmProvider) -> LlmProviderOut:
+    api_key = decrypt_secret(provider.api_key)
     return LlmProviderOut(
         id=provider.id,
         provider_id=provider.provider_id,
@@ -44,11 +46,16 @@ def provider_to_out(provider: LlmProvider) -> LlmProviderOut:
         default_model=provider.default_model,
         extract_model=provider.extract_model,
         is_active=provider.is_active,
-        api_key_set=bool(provider.api_key),
-        api_key_masked=mask_api_key(provider.api_key),
+        api_key_set=bool(api_key),
+        api_key_masked=mask_api_key(api_key),
         created_at=provider.created_at,
         updated_at=provider.updated_at,
     )
+
+
+def provider_api_key(provider: LlmProvider) -> str:
+    """Return the decrypted provider key for internal calls such as probing."""
+    return decrypt_secret(provider.api_key)
 
 
 def _model_ids(models: list[dict[str, Any]]) -> list[str]:
@@ -83,7 +90,7 @@ async def create_provider(session: AsyncSession, payload: LlmProviderCreate) -> 
         display_name=payload.display_name,
         base_url=payload.base_url,
         api_protocol=payload.api_protocol,
-        api_key=payload.api_key,
+        api_key=encrypt_secret(payload.api_key),
         models=[model.model_dump() for model in payload.models],
         default_model=payload.default_model,
         extract_model=payload.extract_model or None,
@@ -102,7 +109,7 @@ async def update_provider(
     values = payload.model_dump(exclude_unset=True)
     api_key = values.pop("api_key", None)
     if api_key is not None:
-        provider.api_key = api_key
+        provider.api_key = encrypt_secret(api_key)
     for field in ("display_name", "base_url", "api_protocol"):
         if field in values and values[field] is not None:
             setattr(provider, field, values[field])
@@ -115,6 +122,8 @@ async def update_provider(
         provider.default_model = values["default_model"]
     if "extract_model" in values:
         provider.extract_model = values["extract_model"] or None
+    if "is_active" in values and values["is_active"] is not None:
+        provider.is_active = values["is_active"]
 
     ids = _model_ids(provider.models)
     if len(ids) != len(set(ids)):
@@ -132,9 +141,6 @@ async def update_provider(
 
 async def activate_provider(session: AsyncSession, provider_key: UUID) -> LlmProvider:
     provider = await get_provider(session, provider_key)
-    await session.execute(
-        update(LlmProvider).where(LlmProvider.id != provider_key).values(is_active=False)
-    )
     provider.is_active = True
     provider.updated_at = utcnow()
     await session.commit()
@@ -244,13 +250,14 @@ async def resolve_llm_runtime(session: AsyncSession, settings: Settings) -> LLMR
         .order_by(LlmProvider.updated_at.desc())
         .limit(1)
     )
-    if provider is not None and provider.api_key:
+    api_key = decrypt_secret(provider.api_key) if provider is not None else ""
+    if provider is not None and api_key:
         return LLMRuntime(
             source="database",
             provider_id=provider.provider_id,
             display_name=provider.display_name,
             base_url=provider.base_url,
-            api_key=provider.api_key,
+            api_key=api_key,
             model=provider.default_model,
             extract_model=provider.extract_model or None,
             timeout_seconds=settings.llm_timeout_seconds,

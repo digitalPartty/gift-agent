@@ -1,7 +1,9 @@
 "use client";
 
-import { ExternalLink, Link2, ShieldAlert } from "lucide-react";
+import { useState } from "react";
+import { ExternalLink, Heart, Link2, LoaderCircle, ShieldAlert } from "lucide-react";
 import type { ProfileField, Recommendation } from "@/types/api";
+import { describeError } from "@/lib/api";
 import { splitReason } from "@/lib/reason";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +14,7 @@ interface RecommendationCardProps {
   source?: ProfileField;
   onHover: (giftId: string | null) => void;
   onToggle: (giftId: string) => void;
+  onToggleFavorite: (recommendationId: string) => Promise<void>;
 }
 
 export function RecommendationCard({
@@ -21,12 +24,29 @@ export function RecommendationCard({
   source,
   onHover,
   onToggle,
+  onToggleFavorite,
 }: RecommendationCardProps) {
+  const [favoriteBusy, setFavoriteBusy] = useState(false);
+  const [favoriteError, setFavoriteError] = useState("");
   const { before, evidence, after } = splitReason(
     recommendation.reason,
     recommendation.evidence.phrase,
   );
   const captionId = `evidence-caption-${recommendation.gift_id}`;
+  const isFavorite = Boolean(recommendation.favorite_id);
+
+  const handleToggleFavorite = async () => {
+    if (favoriteBusy) return;
+    setFavoriteBusy(true);
+    setFavoriteError("");
+    try {
+      await onToggleFavorite(recommendation.id);
+    } catch (error) {
+      setFavoriteError(describeError(error));
+    } finally {
+      setFavoriteBusy(false);
+    }
+  };
 
   return (
     <li
@@ -60,7 +80,45 @@ export function RecommendationCard({
               </p>
             )}
           </div>
-          <MatchRing score={recommendation.match_score} />
+          <div className="flex shrink-0 flex-col items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleToggleFavorite()}
+              disabled={favoriteBusy}
+              aria-pressed={isFavorite}
+              aria-label={
+                isFavorite ? `取消收藏 ${recommendation.name}` : `收藏 ${recommendation.name}`
+              }
+              title={isFavorite ? "取消收藏" : "收藏"}
+              className={cn(
+                "pressable glass-pill inline-flex size-11 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45",
+                isFavorite ? "text-caution" : "text-fg2 hover:text-fg",
+              )}
+            >
+              {favoriteBusy ? (
+                <LoaderCircle
+                  className="size-[18px] animate-spin motion-reduce:animate-none"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+              ) : (
+                <Heart
+                  className={cn("size-[18px]", isFavorite && "fill-current")}
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+            <MatchRing score={recommendation.match_score} />
+            {favoriteError && (
+              <p
+                role="alert"
+                className="max-w-[96px] text-center text-[10.5px] leading-snug text-warn"
+              >
+                {favoriteError}
+              </p>
+            )}
+          </div>
         </div>
 
         <p className="mt-3 text-[14.5px] leading-[1.75] text-fg">

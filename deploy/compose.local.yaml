@@ -1,0 +1,38 @@
+# Gift Agent —— 本机 Kiri / Docker 测试栈（后端连接线上独立测试库）
+# 用法（在仓库根目录）：
+#   先在 Motty 启动 pgsql 本地转发（127.0.0.1:15432 → 线上 127.0.0.1:5432）
+#   docker compose -f deploy/compose.local.yaml up -d --build
+# 前端：http://localhost:3000   后端：http://127.0.0.1:8001/health
+name: gift-agent-local
+
+services:
+  backend:
+    build:
+      context: ../backend
+    image: gift-agent-local-backend:latest
+    container_name: gift-agent-local-backend
+    restart: unless-stopped
+    env_file:
+      - ../.env
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${TEST_DB_USER:?set TEST_DB_USER in deploy/.env}:${TEST_DB_PASSWORD:?set TEST_DB_PASSWORD in deploy/.env}@${TEST_DB_HOST:-host.docker.internal}:${TEST_DB_PORT:-15432}/${TEST_DB_NAME:?set TEST_DB_NAME in deploy/.env}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8001:8001"
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.local
+      args:
+        BACKEND_URL: http://backend:8001
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:8001
+    image: gift-agent-local-frontend:latest
+    container_name: gift-agent-local-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3000:3000"

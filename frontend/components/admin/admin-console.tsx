@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
   BarChart3,
@@ -11,17 +11,23 @@ import {
   LoaderCircle,
   LogOut,
   MessagesSquare,
+  Search,
   ShieldCheck,
+  Ticket,
+  UserCog,
   Users,
   type LucideIcon,
 } from "lucide-react";
 import { ConversationDialog } from "@/components/admin/conversation-dialog";
 import { ConversationsPanel } from "@/components/admin/conversations-panel";
 import { GiftsPanel } from "@/components/admin/gifts-panel";
+import { InvitesPanel } from "@/components/admin/invites-panel";
 import { ModelSettingsPanel } from "@/components/admin/model-settings-panel";
 import { OverviewPanel } from "@/components/admin/overview-panel";
 import { RecommendationsPanel } from "@/components/admin/recommendations-panel";
 import { RecipientsPanel } from "@/components/admin/recipients-panel";
+import { SearchProvidersPanel } from "@/components/admin/search-providers-panel";
+import { UsersPanel } from "@/components/admin/users-panel";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
   CONTROL_CLASS,
@@ -39,6 +45,9 @@ const TABS: { id: AdminTab; label: string; icon: LucideIcon }[] = [
   { id: "recommendations", label: "推荐记录", icon: BarChart3 },
   { id: "recipients", label: "收礼人档案", icon: Users },
   { id: "models", label: "模型", icon: Bot },
+  { id: "users", label: "用户与授权", icon: UserCog },
+  { id: "invites", label: "邀请码", icon: Ticket },
+  { id: "search", label: "平台搜索资源", icon: Search },
 ];
 
 export function AdminConsole() {
@@ -49,6 +58,7 @@ export function AdminConsole() {
   const [view, setView] = useState<AdminView>(DEFAULT_ADMIN_VIEW);
   const [conversationDialogOpen, setConversationDialogOpen] = useState(false);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
 
   const logout = useCallback((message: string | null = null) => {
     storeAdminToken("");
@@ -79,6 +89,12 @@ export function AdminConsole() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    const nav = mobileNavRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    active?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [token, view.tab]);
 
   const navigate = useCallback((next: AdminNavigation) => {
     setView((previous) => ({ ...previous, ...next }));
@@ -248,8 +264,9 @@ export function AdminConsole() {
 
       <div className="relative z-10 flex min-h-0 flex-1 flex-col px-3 pb-3 sm:px-4 sm:pb-4 lg:px-6 lg:pb-6">
         <nav
+          ref={mobileNavRef}
           aria-label="后台导航"
-          className="glass-pill mx-auto mb-3 flex w-full max-w-[520px] shrink-0 items-center gap-1 rounded-full p-1 lg:hidden"
+          className="glass-pill mx-auto mb-3 flex w-full max-w-[520px] shrink-0 [scrollbar-width:none] items-center gap-1 overflow-x-auto rounded-full p-1 lg:hidden [&::-webkit-scrollbar]:hidden"
         >
           {TABS.map(({ id, label, icon: Icon }) => (
             <button
@@ -259,8 +276,8 @@ export function AdminConsole() {
               onClick={() => navigate({ tab: id })}
               className={
                 view.tab === id
-                  ? "pressable flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--segment-active)] px-2 text-[12.5px] font-semibold text-fg shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  : "pressable flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-2 text-[12.5px] font-medium text-fg2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  ? "pressable flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[var(--segment-active)] px-3.5 text-[12.5px] font-semibold whitespace-nowrap text-fg shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                  : "pressable flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-medium whitespace-nowrap text-fg2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               }
             >
               <Icon className="size-4" strokeWidth={1.9} aria-hidden="true" />
@@ -271,7 +288,10 @@ export function AdminConsole() {
 
         <div className="mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 gap-4 lg:gap-5">
           <aside className="glass-panel hidden w-56 shrink-0 flex-col rounded-[28px] p-2.5 lg:flex">
-            <nav aria-label="后台导航" className="flex flex-col gap-1">
+            <nav
+              aria-label="后台导航"
+              className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
+            >
               {TABS.map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
@@ -289,7 +309,7 @@ export function AdminConsole() {
                 </button>
               ))}
             </nav>
-            <div className="mt-auto rounded-[18px] bg-[var(--accent-soft)] p-3.5 text-[12px] leading-relaxed text-fg2">
+            <div className="mt-3 shrink-0 rounded-[18px] bg-[var(--accent-soft)] p-3.5 text-[12px] leading-relaxed text-fg2">
               <p className="flex items-center gap-1.5 font-semibold text-accent">
                 <ShieldCheck className="size-3.5" strokeWidth={2} aria-hidden="true" />
                 管理会话
@@ -357,6 +377,20 @@ export function AdminConsole() {
               )}
               {view.tab === "models" && (
                 <ModelSettingsPanel token={token} onUnauthorized={handleUnauthorized} />
+              )}
+              {view.tab === "users" && (
+                <UsersPanel
+                  token={token}
+                  onUnauthorized={handleUnauthorized}
+                  query={view.userQuery}
+                  onFilterChange={(userQuery) => navigate({ tab: "users", userQuery })}
+                />
+              )}
+              {view.tab === "invites" && (
+                <InvitesPanel token={token} onUnauthorized={handleUnauthorized} />
+              )}
+              {view.tab === "search" && (
+                <SearchProvidersPanel token={token} onUnauthorized={handleUnauthorized} />
               )}
             </div>
           </main>

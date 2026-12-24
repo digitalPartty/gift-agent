@@ -9,7 +9,7 @@ from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
 from app.integrations.llm import LLMClient, LLMError
-from app.integrations.web_search import SearchResult, WebSearchError, search_web
+from app.integrations.web_search import SearchResult, SearchRuntime, WebSearchError, search_web
 from app.schemas.chat import CoachOut
 from app.services.profile import OCCASION_LABELS, RELATION_LABELS, ProfileData, ProfileFieldData
 from app.services.prompts import WEB_COACH_SYSTEM, build_web_coach_prompt
@@ -59,6 +59,8 @@ def build_search_queries(profile: ProfileData) -> list[str]:
 
 async def gather_search_results(
     queries: list[str],
+    *,
+    runtime: SearchRuntime,
     per_query_limit: int = 5,
     max_total: int = 12,
     on_progress: Callable[[str, str, str | None], None] | None = None,
@@ -70,7 +72,7 @@ async def gather_search_results(
         found: list[SearchResult] = []
         for attempt in range(SEARCH_ATTEMPTS):
             try:
-                found = await search_web(query, limit=per_query_limit)
+                found = await search_web(query, runtime, limit=per_query_limit)
                 break
             except WebSearchError as exc:
                 last_error = str(exc)

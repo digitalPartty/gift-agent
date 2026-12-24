@@ -1,20 +1,47 @@
 import json
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pytest
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import LlmProvider
+from app.api.deps import get_current_user
+from app.db.models import LlmProvider, User
 from app.db.session import engine, get_session
+from app.integrations.llm import LLMError
 from app.integrations.web_search import SearchResult
 from app.main import app
+from app.services import conversation as conversation_service
+from app.services.llm_providers import LLMRuntime
 
 pytestmark = pytest.mark.integration
 
 ADMIN_HEADERS = {"X-Admin-Token": "test-admin-key"}
+
+
+class FailingLLMClient:
+    async def complete_json(
+        self, *, system: str, user: str, model: str | None = None
+    ) -> dict[str, Any]:
+        raise LLMError("simulated llm failure")
+
+
+async def fake_user_llm_runtime(_session: object, _settings: object, _user: object) -> LLMRuntime:
+    return LLMRuntime(
+        source="user",
+        provider_id="test-user-config",
+        display_name="Test User Config",
+        base_url="https://gateway.example/v1",
+        api_key="test-key",
+        model="test-model",
+        extract_model=None,
+        timeout_seconds=30.0,
+        temperature=0.2,
+    )
 
 
 def parse_sse(body: str) -> list[tuple[str, dict[str, Any]]]:
@@ -51,11 +78,38 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 
 
 @pytest.fixture
-async def client(db_session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
+async def test_user(db_session: AsyncSession) -> User:
+    user = User(
+        email=f"api-flow-{uuid4().hex}@example.test",
+        password_hash="!test",
+        display_name="API Flow",
+        email_verified_at=datetime.now(UTC),
+    )
+    db_session.add(user)
+    await db_session.commit()
+    return user
+
+
+@pytest.fixture
+async def client(
+    db_session: AsyncSession,
+    test_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[httpx.AsyncClient]:
     async def override_get_session() -> AsyncIterator[AsyncSession]:
         yield db_session
 
+    async def override_get_current_user() -> User:
+        return test_user
+
+    monkeypatch.setattr(conversation_service, "resolve_user_llm_runtime", fake_user_llm_runtime)
+    monkeypatch.setattr(
+        conversation_service,
+        "build_client_for_runtime",
+        lambda _runtime: FailingLLMClient(),
+    )
     app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[get_current_user] = override_get_current_user
     transport = httpx.ASGITransport(app=app)
     try:
         async with httpx.AsyncClient(
@@ -64,6 +118,7 @@ async def client(db_session: AsyncSession) -> AsyncIterator[httpx.AsyncClient]:
             yield async_client
     finally:
         app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_current_user, None)
 
 
 async def make_ready_conversation(client: httpx.AsyncClient) -> str:
@@ -94,7 +149,7 @@ async def make_ready_conversation(client: httpx.AsyncClient) -> str:
 
 
 async def test_conversation_streams_ready_and_waits_for_explicit_generation(
-    client: httpx.AsyncClient,
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     conversation_id = await make_ready_conversation(client)
 
@@ -103,14 +158,37 @@ async def test_conversation_streams_ready_and_waits_for_explicit_generation(
     assert detail.json()["brief"]["coach"] is None
     assert detail.json()["brief"]["recommendations"] == []
 
-    # No model configured: the explicit generation step reports a readable SSE error, no 500.
+    # No model configured: chat and generation are both blocked with a readable message.
+    async def no_llm(_session: object, _settings: object, _user: object) -> None:
+        return None
+
+    monkeypatch.setattr(conversation_service, "resolve_user_llm_runtime", no_llm)
+    blocked = await client.post(
+        f"/api/conversations/{conversation_id}/messages", json={"content": "需要"}
+    )
+    assert blocked.status_code == 409
+    assert "个人中心" in blocked.json()["detail"]
+
     response = await client.post(f"/api/conversations/{conversation_id}/recommendations")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
     events = parse_sse(response.text)
     assert events[0][0] == "stage"
     assert events[-1][0] == "error"
-    assert "模型" in events[-1][1]["detail"]
+    assert "模型" in events[-1][1]["detail"] and "个人中心" in events[-1][1]["detail"]
+    assert (await client.get(f"/api/conversations/{conversation_id}")).json()["stage"] == "ready"
+
+    # With a model but no search runtime, generation is blocked as well.
+    monkeypatch.setattr(conversation_service, "resolve_user_llm_runtime", fake_user_llm_runtime)
+
+    async def no_search(_session: object, _settings: object, _user: object) -> None:
+        return None
+
+    monkeypatch.setattr(conversation_service, "resolve_user_search_runtime", no_search)
+    search_blocked = await client.post(f"/api/conversations/{conversation_id}/recommendations")
+    search_events = parse_sse(search_blocked.text)
+    assert search_events[-1][0] == "error"
+    assert "搜索" in search_events[-1][1]["detail"] and "个人中心" in search_events[-1][1]["detail"]
     assert (await client.get(f"/api/conversations/{conversation_id}")).json()["stage"] == "ready"
 
     # Replying "需要" to the ready prompt flags auto_generate so the UI calls the
@@ -142,10 +220,11 @@ async def test_explicit_generation_uses_web_search_and_coach(
     seen_queries: list[str] = []
 
     async def fake_gather(queries: list[str], **_kwargs: object) -> list[SearchResult]:
+        assert _kwargs.get("runtime") is fake_search
         seen_queries.extend(queries)
         return search_results
 
-    async def fake_runtime(_session, _settings):
+    async def fake_runtime(_session: object, _settings: object, _user: object) -> LLMRuntime:
         return LLMRuntime(
             source="database",
             provider_id="test-gateway",
@@ -157,6 +236,11 @@ async def test_explicit_generation_uses_web_search_and_coach(
             timeout_seconds=30.0,
             temperature=0.2,
         )
+
+    fake_search = object()
+
+    async def fake_search_runtime(_session: object, _settings: object, _user: object) -> object:
+        return fake_search
 
     class ScriptedCoach:
         async def complete_json(
@@ -197,7 +281,8 @@ async def test_explicit_generation_uses_web_search_and_coach(
             }
 
     monkeypatch.setattr(conversation_service, "gather_search_results", fake_gather)
-    monkeypatch.setattr(conversation_service, "resolve_llm_runtime", fake_runtime)
+    monkeypatch.setattr(conversation_service, "resolve_user_llm_runtime", fake_runtime)
+    monkeypatch.setattr(conversation_service, "resolve_user_search_runtime", fake_search_runtime)
     monkeypatch.setattr(
         conversation_service,
         "build_client_for_runtime",
@@ -216,6 +301,8 @@ async def test_explicit_generation_uses_web_search_and_coach(
     done = events[-1][1]
     assert done["brief"]["stage"] == "done"
     assert len(done["brief"]["recommendations"]) == 3
+    assert all(rec["id"] for rec in done["brief"]["recommendations"])
+    assert all(rec["favorite_id"] is None for rec in done["brief"]["recommendations"])
     assert done["brief"]["recommendations"][0]["source"]["url"] == "https://example.test/a"
     assert done["brief"]["recommendations"][0]["verification"]["source_verified"] is False
     assert done["brief"]["recommendations"][0]["verification"]["note"] == "参考方向，未核验价格"
@@ -309,7 +396,15 @@ async def test_admin_llm_provider_crud_and_status(
 
     status_body = (await client.get("/api/admin/llm/status", headers=ADMIN_HEADERS)).json()
     assert status_body["enabled"] is True and status_body["source"] == "database"
-    assert status_body["provider_id"] == "pytest-alt"
+    # Platform providers can stay active together; status resolves the latest updated one.
+    providers = (await client.get("/api/admin/llm/providers", headers=ADMIN_HEADERS)).json()[
+        "items"
+    ]
+    assert {item["provider_id"] for item in providers if item["is_active"]} == {
+        "pytest-gateway",
+        "pytest-alt",
+    }
+    assert status_body["provider_id"] == "pytest-gateway"
 
     for provider_key in (first["id"], second["id"]):
         assert (

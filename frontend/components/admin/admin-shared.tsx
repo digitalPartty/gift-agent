@@ -1,12 +1,20 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
+import { ChevronLeft, ChevronRight, LoaderCircle, RefreshCw, TriangleAlert } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import type { SessionStage } from "@/types/api";
 
 export type AdminTab =
-  "overview" | "gifts" | "conversations" | "recommendations" | "recipients" | "models";
+  | "overview"
+  | "gifts"
+  | "conversations"
+  | "recommendations"
+  | "recipients"
+  | "models"
+  | "users"
+  | "invites"
+  | "search";
 export type GiftStatusFilter = "all" | "active" | "inactive";
 export type ConversationStageFilter = "all" | SessionStage;
 
@@ -18,6 +26,7 @@ export interface AdminView {
   conversationStage: ConversationStageFilter;
   recommendationQuery: string;
   recipientQuery: string;
+  userQuery: string;
 }
 
 export type AdminNavigation = Partial<AdminView> & { tab: AdminTab };
@@ -30,6 +39,7 @@ export const DEFAULT_ADMIN_VIEW: AdminView = {
   conversationStage: "all",
   recommendationQuery: "",
   recipientQuery: "",
+  userQuery: "",
 };
 
 export const CONTROL_CLASS =
@@ -129,6 +139,141 @@ export function EmptyBlock({ title, description }: { title: string; description:
       <p className="mx-auto mt-1.5 max-w-[420px] text-[13px] leading-relaxed text-fg3">
         {description}
       </p>
+    </div>
+  );
+}
+
+const BADGE_TONES = {
+  accent: "bg-[var(--accent-soft)] text-accent",
+  green: "bg-[var(--green-soft)] text-green",
+  warn: "bg-[var(--warn-soft)] text-warn",
+  muted: "glass-pill text-fg2",
+} as const;
+
+export function StatusBadge({
+  tone,
+  children,
+  icon,
+}: {
+  tone: keyof typeof BADGE_TONES;
+  children: ReactNode;
+  icon?: ReactNode;
+}) {
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${BADGE_TONES[tone]}`}
+    >
+      {icon}
+      {children}
+    </span>
+  );
+}
+
+export function ToggleSwitch({
+  checked,
+  onChange,
+  label,
+  ariaLabel,
+  disabled = false,
+  pending = false,
+  tone = "accent",
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  ariaLabel?: string;
+  disabled?: boolean;
+  pending?: boolean;
+  tone?: "accent" | "danger";
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel ?? label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`pressable inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--glass-border)] px-3 text-[12px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 ${
+        checked
+          ? tone === "danger"
+            ? "bg-[var(--warn-soft)] text-warn"
+            : "bg-[var(--accent-soft)] text-accent"
+          : "bg-[var(--glass-strong)] text-fg2 hover:text-fg"
+      }`}
+    >
+      {pending && (
+        <LoaderCircle
+          className="size-3.5 animate-spin motion-reduce:animate-none"
+          strokeWidth={2}
+          aria-hidden="true"
+        />
+      )}
+      <span className="whitespace-nowrap">{label}</span>
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+          checked ? (tone === "danger" ? "bg-warn" : "bg-accent-fill") : "bg-[var(--glass-border)]"
+        }`}
+      >
+        <span
+          className={`inline-block size-4 rounded-full bg-white shadow-sm transition-transform ${
+            checked ? "translate-x-[18px]" : "translate-x-0.5"
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
+export function PaginationControls({
+  page,
+  pageSize,
+  total,
+  onPageChange,
+  disabled = false,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  disabled?: boolean;
+}) {
+  if (total <= pageSize) return null;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const start = Math.min(total, page * pageSize + 1);
+  const end = Math.min(total, (page + 1) * pageSize);
+
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[12px] text-fg3">
+      <p>
+        第 {start}–{end} 条，共 {total} 条
+      </p>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onPageChange(page - 1)}
+          disabled={disabled || page <= 0}
+          aria-label="上一页"
+          className="pressable glass-pill inline-flex min-h-11 items-center gap-1 rounded-full px-3.5 text-[12px] font-medium text-fg2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <ChevronLeft className="size-3.5" strokeWidth={2} aria-hidden="true" />
+          上一页
+        </button>
+        <span className="px-1 font-medium text-fg2">
+          {Math.min(page + 1, pageCount)} / {pageCount}
+        </span>
+        <button
+          type="button"
+          onClick={() => onPageChange(page + 1)}
+          disabled={disabled || page + 1 >= pageCount}
+          aria-label="下一页"
+          className="pressable glass-pill inline-flex min-h-11 items-center gap-1 rounded-full px-3.5 text-[12px] font-medium text-fg2 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          下一页
+          <ChevronRight className="size-3.5" strokeWidth={2} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }
